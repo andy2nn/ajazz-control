@@ -84,6 +84,27 @@ const translations = <String, (String, String)>{
   'Нет подключённых мышей AJAZZ': ('No AJAZZ mice connected', '未连接 AJAZZ 鼠标'),
   'Версия  @1': ('Version  @1', '版本  @1'),
   'Подключение': ('Connection', '连接信息'),
+  'Лицензии': ('Licenses', '许可证'),
+  'AJAZZ Control — независимое приложение. Оно не связано с производителем AJAZZ и не является его официальным продуктом.': (
+    'AJAZZ Control is an independent app. It is not affiliated with or endorsed by AJAZZ.',
+    'AJAZZ Control 是独立开发的非官方应用，与 AJAZZ 无关联，也未获其背书。',
+  ),
+  'Поиск по названию': ('Search by name', '按名称搜索'),
+  'Очистить поиск': ('Clear search', '清除搜索'),
+  'Нет совпадений': ('No matches', '没有匹配项'),
+  'Источники протокола': ('Protocol references', '协议参考资料'),
+  'Значки Google. При сборке Flutter оставляет в шрифте только используемые символы. Документация Google указывает Apache 2.0, а архив Flutter содержит CC BY 4.0. Оба текста доступны в списке слева.': (
+    'Icons by Google. Flutter keeps only the glyphs this app uses. Google lists Apache 2.0, while the Flutter archive includes CC BY 4.0. Both texts are available on the left.',
+    '图标由 Google 提供。Flutter 构建时仅保留应用用到的字形。Google 文档标明 Apache 2.0，Flutter 压缩包则包含 CC BY 4.0。两份原文均可在左侧查看。',
+  ),
+  'Не удалось загрузить уведомления проекта.': (
+    'Could not load the project notices.',
+    '无法加载项目声明。',
+  ),
+  'Не удалось загрузить лицензии зависимостей.': (
+    'Could not load dependency licenses.',
+    '无法加载依赖项的许可证。',
+  ),
   'Поиск устройств…': ('Finding devices…', '正在查找设备…'),
   'Подключите мышь': ('Connect a mouse', '连接鼠标'),
   'Поиск по USB и Bluetooth': ('Scanning USB and Bluetooth', '正在扫描 USB 和蓝牙设备'),

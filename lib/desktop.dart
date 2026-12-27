@@ -1,10 +1,11 @@
 import 'language.dart';
+import 'notices.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/cupertino.dart' show CupertinoIcons;
 import 'style.dart';
 import 'hardware.dart';
 
-const release = '1.6.1';
+const release = '1.6.2';
 
 class FoundMouse {
   final String id, name, pair, transport, family;
@@ -306,6 +307,13 @@ class Rail extends StatelessWidget {
                   ),
                 ),
               ),
+              const SizedBox(width: 8),
+              IconButton(
+                tooltip: context.tr('Лицензии'),
+                onPressed: () => showNotices(context, release),
+                icon: const Icon(CupertinoIcons.book, size: 17),
+              ),
+              const SizedBox(width: 8),
               IconButton(
                 onPressed: details,
                 tooltip: context.tr('Подключение'),

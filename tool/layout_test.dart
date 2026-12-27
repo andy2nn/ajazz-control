@@ -1,3 +1,4 @@
+import '../test/bundled_notices.dart';
 import 'dart:io';
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
@@ -9,6 +10,7 @@ import 'package:ajazz_control/style.dart';
 import 'package:ajazz_control/language.dart';
 
 void main() {
+  withBundledNotices();
   testWidgets('Desktop layout snapshots', (t) async {
     t.view.devicePixelRatio = 1;
     t.view.physicalSize = const Size(1080, 720);
@@ -94,13 +96,22 @@ void main() {
           'Док-станция',
           'Картинки и GIF',
           'Офлайн',
+          'Лицензии',
         ]) {
-          online = tab != 'Офлайн';
-          if (tab == 'Параметры' || !online) {
+          final notices = tab == 'Лицензии';
+          online = !notices && tab != 'Офлайн';
+          if (tab == 'Параметры' || tab == 'Офлайн') {
             await t.tap(find.byTooltip(translated('Обновить  ⌘R')));
             await t.pumpAndSettle();
           }
-          if (tab == 'Док-станция') {
+          if (notices) {
+            await t.tap(find.byTooltip(translated(tab)));
+            await t.pump();
+            await t.pumpAndSettle();
+            expect(find.text('Flutter'), findsWidgets);
+            expect(find.text(translated(tab)), findsOneWidget);
+            await t.tap(find.text('Material Icons'));
+          } else if (tab == 'Док-станция') {
             await t.tap(find.text(translated(tab)));
             await t.pumpAndSettle();
             await t.tap(find.text(translated('Штатные страницы')));
@@ -175,6 +186,44 @@ void main() {
             );
             img.dispose();
           });
+          if (notices) {
+            expect(
+              find.textContaining('Copyright 2019 Google LLC.'),
+              findsOneWidget,
+            );
+            final search = find.byType(TextField);
+            await t.enterText(search, 'MaterialIcons');
+            await t.pumpAndSettle();
+            expect(find.text('CC BY 4.0'), findsOneWidget);
+            expect(find.text('Apache License 2.0'), findsOneWidget);
+            await t.tap(find.text('CC BY 4.0'));
+            await t.pumpAndSettle();
+            expect(
+              find.textContaining('Attribution 4.0 International'),
+              findsOneWidget,
+            );
+            await t.tap(find.text('Apache License 2.0'));
+            await t.pumpAndSettle();
+            expect(
+              find.textContaining('END OF TERMS AND CONDITIONS'),
+              findsOneWidget,
+            );
+            await t.enterText(search, 'cupertino_icons');
+            await t.pumpAndSettle();
+            expect(find.textContaining('Vladimir Kharlampidi'), findsOneWidget);
+            await t.enterText(search, 'VECTOR_math');
+            await t.pumpAndSettle();
+            expect(find.text('vector_math'), findsNWidgets(2));
+            await t.enterText(search, 'no_match_test');
+            await t.pumpAndSettle();
+            expect(find.text(translated('Нет совпадений')), findsOneWidget);
+            await t.tap(find.byTooltip(translated('Очистить поиск')));
+            await t.pumpAndSettle();
+            expect(find.text('Flutter'), findsNWidgets(2));
+            await t.tap(find.byTooltip(translated('Закрыть')));
+            await t.pumpAndSettle();
+            expect(find.text(translated(tab)), findsNothing);
+          }
         }
       }
     }
