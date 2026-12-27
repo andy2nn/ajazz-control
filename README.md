@@ -1,8 +1,14 @@
-# AJAZZ Control
+# AJAZZ Control — Mouse Software for Mac (macOS)
+
+**AJAZZ Control** is an independent, unofficial mouse configurator for Mac. Discover AJAZZ mouse models over USB and Bluetooth; configure the verified AJ159 APEX through its 2.4 GHz USB dock. Read battery status, adjust DPI and polling rate, and upload static images to the dock display. Detection of other models does not imply support for changing their hardware settings.
+
+## ⬇️ [Download for Mac](https://github.com/andy2nn/ajazz-control/releases/latest)
+
+Apple Silicon · macOS 12 or later · Download the ZIP from the latest release. Ad hoc signed, not notarized by Apple.
 
 **Русский** · [English documentation](README.en.md) · [Лицензии](THIRD_PARTY_NOTICES.md)
 
-**English** · An independent macOS utility for the AJ159 APEX. Check the battery, adjust DPI and polling rate, and send a still image to the 2.4 GHz dock. [Read the full guide in English →](README.en.md)
+**English** · [Read the full guide in English →](README.en.md)
 
 **Русский** · Утилита для AJ159 APEX на macOS 12+ (Apple Silicon). Проверяйте заряд, меняйте DPI и частоту опроса, загружайте статичные изображения на экран дока 2,4 ГГц.
 
