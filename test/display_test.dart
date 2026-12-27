@@ -37,6 +37,17 @@ void main() {
       final writes = <MethodCall>[];
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
           .setMockMethodCallHandler(bridge, (call) async {
+            if (call.method == 'devices') {
+              return [
+                {
+                  'id': 'dock',
+                  'pair': '3151:5007',
+                  'name': 'AJAZZ 2.4G 8K',
+                  'transport': 'USB',
+                  'supported': true,
+                },
+              ];
+            }
             switch (call.method) {
               case 'status':
                 return {
@@ -105,6 +116,7 @@ void main() {
       );
       await t.pumpAndSettle();
       expect(writes.single.arguments['slot'], 3);
+      expect(writes.single.arguments['device'], 'dock');
       expect((writes.single.arguments['rgba'] as Uint8List).length, 65536);
       await t.pumpWidget(const SizedBox());
     },

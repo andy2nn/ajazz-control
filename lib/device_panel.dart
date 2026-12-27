@@ -1,3 +1,4 @@
+import 'language.dart';
 import 'dart:math' as math;
 import 'style.dart';
 import 'package:flutter/services.dart';
@@ -56,7 +57,7 @@ class _DevicePanelState extends State<DevicePanel> {
       final item = await showDialog<Map>(
         context: context,
         builder: (ctx) => AlertDialog(
-          title: const Text('Резервные копии'),
+          title: Text(context.tr('Резервные копии')),
           content: SizedBox(
             width: 410,
             child: Column(
@@ -65,13 +66,21 @@ class _DevicePanelState extends State<DevicePanel> {
               spacing: 12,
               children: [
                 Text(
-                  'Профиль ${m["profile"] + 1}   ·   Ступень ${m["slot"] + 1}',
+                  context.tr(
+                    'Профиль @1   ·   Ступень @2',
+                    m["profile"] + 1,
+                    m["slot"] + 1,
+                  ),
                   style: eyebrow,
                 ),
                 Text(
                   rows.isEmpty
-                      ? 'Подходящих копий пока нет. Копия создаётся перед каждой записью DPI или частоты.'
-                      : 'Выберите копию для редактора. Применение каждого параметра нужно подтвердить отдельно.',
+                      ? context.tr(
+                          'Подходящих копий пока нет. Копия создаётся перед каждой записью DPI или частоты.',
+                        )
+                      : context.tr(
+                          'Выберите копию для редактора. Применение каждого параметра нужно подтвердить отдельно.',
+                        ),
                   style: caption,
                 ),
                 if (rows.isNotEmpty)
@@ -82,7 +91,11 @@ class _DevicePanelState extends State<DevicePanel> {
                           for (final row in rows)
                             ListTile(
                               title: Text(
-                                '${row["dpi"]} DPI   ·   ${row["rate"]} Гц',
+                                context.tr(
+                                  '@1 DPI   ·   @2 Гц',
+                                  row["dpi"],
+                                  row["rate"],
+                                ),
                               ),
                               subtitle: Text(
                                 DateTime.fromMillisecondsSinceEpoch(
@@ -105,7 +118,7 @@ class _DevicePanelState extends State<DevicePanel> {
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(ctx),
-              child: const Text('Отмена'),
+              child: Text(context.tr('Отмена')),
             ),
           ],
         ),
@@ -126,14 +139,18 @@ class _DevicePanelState extends State<DevicePanel> {
         rate = draft.rate;
       });
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Копия открыта в редакторе. Мышь не изменена.'),
+        SnackBar(
+          content: Text(
+            context.tr('Копия открыта в редакторе. Мышь не изменена.'),
+          ),
         ),
       );
     } catch (_) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Не удалось прочитать копии на Mac.')),
+          SnackBar(
+            content: Text(context.tr('Не удалось прочитать копии на Mac.')),
+          ),
         );
       }
     }
@@ -143,25 +160,29 @@ class _DevicePanelState extends State<DevicePanel> {
     final m = widget.mouse;
     final old = isDpi ? m['dpi'] : m['rate'];
     final next = isDpi ? dpi : rate;
-    final unit = isDpi ? 'DPI' : 'Гц';
+    final unit = isDpi ? 'DPI' : context.tr('Гц');
     final detail = isDpi
-        ? 'Изменятся обе оси ступени ${m["slot"] + 1}.'
-        : 'Изменится только частота опроса.';
+        ? context.tr('Изменятся обе оси ступени @1.', m["slot"] + 1)
+        : context.tr('Изменится только частота опроса.');
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: Text('$old → $next $unit'),
         content: Text(
-          'AJ159 APEX  •  Профиль ${m["profile"] + 1}\n$detail\n\nЗначение сохранится в мыши. Приложение создаст резервную копию и прочитает настройки после записи. Оставьте ресивер подключённым.',
+          context.tr(
+            'AJ159 APEX  •  Профиль @1\n@2\n\nЗначение сохранится в мыши. Приложение создаст резервную копию и прочитает настройки после записи. Оставьте ресивер подключённым.',
+            m["profile"] + 1,
+            detail,
+          ),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Отмена'),
+            child: Text(context.tr('Отмена')),
           ),
           FilledButton(
             onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Записать в мышь'),
+            child: Text(context.tr('Записать в мышь')),
           ),
         ],
       ),
@@ -189,7 +210,7 @@ class _DevicePanelState extends State<DevicePanel> {
           Panel([
             section(
               Icons.center_focus_strong,
-              'Чувствительность',
+              context.tr('Чувствительность'),
               end: Text('DPI', style: eyebrow),
             ),
             Row(
@@ -198,8 +219,8 @@ class _DevicePanelState extends State<DevicePanel> {
                   Expanded(
                     child: Tooltip(
                       message: i == slot
-                          ? 'Текущая ступень'
-                          : 'Значение ступени ${i + 1}',
+                          ? context.tr('Текущая ступень')
+                          : context.tr('Значение ступени @1', i + 1),
                       child: Container(
                         margin: EdgeInsets.only(
                           right: i == levels.length - 1 ? 0 : 4,
@@ -210,7 +231,7 @@ class _DevicePanelState extends State<DevicePanel> {
                           border: Border.all(color: i == slot ? aqua : line),
                         ),
                         padding: const EdgeInsets.symmetric(
-                          vertical: 9,
+                          vertical: 7,
                           horizontal: 2,
                         ),
                         child: Column(
@@ -241,33 +262,38 @@ class _DevicePanelState extends State<DevicePanel> {
             ),
             if (!axes)
               Text(
-                'Ось Y — ${m["vertical"]} DPI. Раздельные оси доступны только для чтения.',
+                context.tr(
+                  'Ось Y — @1 DPI. Раздельные оси доступны только для чтения.',
+                  m["vertical"],
+                ),
                 style: caption,
               ),
             DpiControl(
               value: dpi,
               onChange: axes ? (v) => setState(() => dpi = v) : null,
-              label: 'Ступень ${slot + 1}   ·   X / Y',
+              label: context.tr('Ступень @1   ·   X / Y', slot + 1),
             ),
             Row(
               children: [
                 Expanded(
                   child: Text(
-                    dpi != m['dpi'] ? 'Сейчас  ${m["dpi"]} DPI' : 'Шаг 50 DPI',
+                    dpi != m['dpi']
+                        ? context.tr('Сейчас  @1 DPI', m["dpi"])
+                        : context.tr('Шаг 50 DPI'),
                     style: caption,
                   ),
                 ),
                 if (dpi != m['dpi'])
                   IconButton(
                     onPressed: () => setState(() => dpi = m['dpi']),
-                    tooltip: 'Отменить правку DPI',
+                    tooltip: context.tr('Отменить правку DPI'),
                     icon: const Icon(Icons.undo, size: 18),
                   ),
                 FilledButton(
                   onPressed: axes && !widget.busy && dpi != m['dpi']
                       ? () => confirm(true)
                       : null,
-                  child: const Text('Применить DPI'),
+                  child: Text(context.tr('Применить DPI')),
                 ),
               ],
             ),
@@ -275,8 +301,8 @@ class _DevicePanelState extends State<DevicePanel> {
           Panel([
             section(
               Icons.graphic_eq,
-              'Частота опроса',
-              end: const Text('ГЦ', style: eyebrow),
+              context.tr('Частота опроса'),
+              end: Text(context.tr('ГЦ'), style: eyebrow),
             ),
             segments(
               rates.map((hz) => '$hz').toList(),
@@ -287,21 +313,30 @@ class _DevicePanelState extends State<DevicePanel> {
               children: [
                 Expanded(
                   child: Text(
-                    'Интервал  ${(1000 / rate).toString().replaceAll(RegExp(r'\.0$'), '').replaceAll('.', ',')} мс',
+                    context.tr(
+                      'Интервал  @1 мс',
+                      (1000 / rate)
+                          .toString()
+                          .replaceAll(RegExp(r'\.0$'), '')
+                          .replaceAll(
+                            '.',
+                            context.language == 'ru' ? ',' : '.',
+                          ),
+                    ),
                     style: caption,
                   ),
                 ),
                 if (rate != m['rate'])
                   IconButton(
                     onPressed: () => setState(() => rate = m['rate']),
-                    tooltip: 'Отменить правку частоты',
+                    tooltip: context.tr('Отменить правку частоты'),
                     icon: const Icon(Icons.undo, size: 18),
                   ),
                 FilledButton(
                   onPressed: !widget.busy && rate != m['rate']
                       ? () => confirm(false)
                       : null,
-                  child: const Text('Применить частоту'),
+                  child: Text(context.tr('Применить частоту')),
                 ),
               ],
             ),
@@ -309,7 +344,7 @@ class _DevicePanelState extends State<DevicePanel> {
           OutlinedButton.icon(
             onPressed: widget.busy || !axes ? null : restoreDraft,
             icon: const Icon(Icons.history),
-            label: const Text('Восстановить из копии…'),
+            label: Text(context.tr('Восстановить из копии…')),
           ),
         ],
       ),
@@ -364,7 +399,9 @@ class _DpiControlState extends State<DpiControl> {
     } else {
       input.text = '${widget.value}';
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Введите от 50 до 42 000 с шагом 50.')),
+        SnackBar(
+          content: Text(context.tr('Введите от 50 до 42 000 с шагом 50.')),
+        ),
       );
     }
   }
@@ -377,49 +414,64 @@ class _DpiControlState extends State<DpiControl> {
         Row(
           children: [
             Expanded(child: Text(widget.label, style: caption)),
-            IconButton(
-              tooltip: '−50 DPI',
-              onPressed: change != null && v > 50 ? () => change(v - 50) : null,
-              icon: const Icon(Icons.remove, size: 18),
-            ),
-            SizedBox(
-              width: 86,
-              height: 38,
-              child: TextField(
-                focusNode: focus,
-                controller: input,
-                enabled: change != null,
-                textAlign: TextAlign.center,
-                style: digits.copyWith(fontSize: 18),
-                onChanged: (text) {
-                  final n = int.tryParse(text);
-                  if (n != null && n % 50 == 0 && n >= 50 && n <= 42000) {
-                    change?.call(n);
-                  }
-                },
-                onTapOutside: (_) => focus.unfocus(),
-                onSubmitted: (_) => focus.unfocus(),
-                inputFormatters: [
-                  FilteringTextInputFormatter.digitsOnly,
-                  LengthLimitingTextInputFormatter(5),
-                ],
-                decoration: InputDecoration(
-                  isDense: true,
-                  filled: true,
-                  fillColor: ink,
-                  contentPadding: const EdgeInsets.symmetric(vertical: 10),
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(7),
-                  ),
-                ),
+            DecoratedBox(
+              decoration: BoxDecoration(
+                color: ink,
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: line),
               ),
-            ),
-            IconButton(
-              tooltip: '+50 DPI',
-              onPressed: change != null && v < 42000
-                  ? () => change(v + 50)
-                  : null,
-              icon: const Icon(Icons.add, size: 18),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  IconButton(
+                    tooltip: '−50 DPI',
+                    onPressed: change != null && v > 50
+                        ? () => change(v - 50)
+                        : null,
+                    icon: const Icon(Icons.remove, size: 18),
+                  ),
+                  SizedBox(
+                    width: 78,
+                    height: 32,
+                    child: TextField(
+                      focusNode: focus,
+                      controller: input,
+                      enabled: change != null,
+                      textAlign: TextAlign.center,
+                      style: digits.copyWith(fontSize: 16),
+                      onChanged: (text) {
+                        final n = int.tryParse(text);
+                        if (n != null && n % 50 == 0 && n >= 50 && n <= 42000) {
+                          change?.call(n);
+                        }
+                      },
+                      onTapOutside: (_) => focus.unfocus(),
+                      onSubmitted: (_) => focus.unfocus(),
+                      inputFormatters: [
+                        FilteringTextInputFormatter.digitsOnly,
+                        LengthLimitingTextInputFormatter(5),
+                      ],
+                      decoration: InputDecoration(
+                        isDense: true,
+                        filled: true,
+                        fillColor: ink,
+                        contentPadding: const EdgeInsets.symmetric(vertical: 7),
+                        border: InputBorder.none,
+                        focusedBorder: const UnderlineInputBorder(
+                          borderSide: BorderSide(color: aqua),
+                        ),
+                      ),
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: '+50 DPI',
+                    onPressed: change != null && v < 42000
+                        ? () => change(v + 50)
+                        : null,
+                    icon: const Icon(Icons.add, size: 18),
+                  ),
+                ],
+              ),
             ),
           ],
         ),

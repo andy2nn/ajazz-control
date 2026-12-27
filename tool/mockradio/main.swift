@@ -3,6 +3,7 @@ final class Emulator: FeaturePort {
     var sensor = Radio.padded([0xd3,0,0,0,0,0,0,0x2c,0,1,4])
     var levels = Radio.padded([0xd4,0,2,8,0,0,0,0x2b])
     var ignore = false
+    var identity: [UInt8] = [143,219,6]
     var writes = [[UInt8]]()
     var selected: UInt8 = 0
     var last: UInt8 = 0
@@ -37,7 +38,7 @@ final class Emulator: FeaturePort {
     func receive() throws -> [UInt8] {
         if last == 0xf7 { return Radio.padded([1,0,72,1,0,1,2]) }
         precondition(last == 0xfc)
-        if selected == 0x8f { return Radio.padded([143,219,6]) }
+        if selected == 0x8f { return Radio.padded(identity) }
         return selected == 0xd3 ? sensor : levels
     }
 }
@@ -93,3 +94,10 @@ func checkHistory() throws {
 }
 try checkHistory()
 print("Validated backup history and slot isolation passed")
+
+device.identity = [143,60,7] // 1852, AJ179 APEX
+precondition(Radio.models[1852] == "AJ179 APEX")
+precondition((try? r.read()) == nil && device.selected == 0x8f)
+precondition((try? r.apply(.rate(500),token:original.token,backup:{_ in})) == nil)
+precondition(device.writes.count == 5 && device.selected == 0x8f)
+print("Non-target radio ID blocked before reading settings or writing")

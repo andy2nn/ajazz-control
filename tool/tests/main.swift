@@ -60,3 +60,26 @@ for invalid in [dockMock.writes[0], [0xad,4,1], Array(repeating: UInt8(0),count:
     precondition(bad == nil)
 }
 print("Dock version query, echo and malformed responses passed")
+
+func hid(_ key: String, _ product: String, vid: Int = 0x3151, pid: Int = 0x5007,
+         port: Int = 1, pointer: Bool = true, dock: Bool = false, transport: String = "USB") -> MouseInterface {
+    MouseInterface(key:key,vid:vid,pid:pid,location:port,product:product,manufacturer:"",
+                   transport:transport,pointer:pointer,control:dock)
+}
+let usbMouse = hid("01","AJAZZ 2.4G 8K")
+let config = hid("02","AJAZZ 2.4G 8K",pointer:false,dock:true)
+let other = hid("03","AJAZZ AJ179 Pro",pid:0x5008,port:2)
+let bt = hid("04","AJAZZ AJ999 MAX",vid:0,pid:0,port:0,transport:"Bluetooth")
+let hidden = hid("05","Keyboard AJAZZ",pid:999,pointer:false)
+let unrelated = hid("06","Mouse",pid:0x9234)
+let inventory = MouseInterface.inventory([usbMouse,config,other,bt,hidden,unrelated])
+precondition(inventory.count == 3)
+precondition(inventory[0]["id"] as? String == "02" && inventory[0]["supported"] as? Bool == true)
+precondition(inventory[1]["name"] as? String == "AJ179 PRO" && inventory[1]["supported"] as? Bool == false)
+precondition(inventory[2]["name"] as? String == "AJ999 MAX" && inventory[2]["supported"] as? Bool == false)
+let duplicate = hid("07","AJAZZ 2.4G 8K",port:3,pointer:false,dock:true)
+precondition(MouseInterface.inventory([config,duplicate]).allSatisfy { $0["supported"] as? Bool == false })
+precondition(MouseInterface.inventory([usbMouse])[0]["supported"] as? Bool == false)
+let possible = hid("08","Mouse",vid:0x3554,pid:0xf564)
+precondition(MouseInterface.inventory([possible])[0]["tentative"] as? Bool == true)
+print("Discovery, grouping, ambiguous docks, Bluetooth, no capabilities from names: passed")

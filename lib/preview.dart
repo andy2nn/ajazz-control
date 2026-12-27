@@ -1,3 +1,4 @@
+import 'language.dart';
 import 'dart:typed_data' show BytesBuilder;
 import 'dart:async';
 import 'package:flutter/material.dart';
@@ -13,6 +14,7 @@ class DockPreview extends StatefulWidget {
     required this.selectSlot,
     required this.anchor,
     required this.status,
+    required this.device,
     required this.busy,
     required this.lock,
   });
@@ -20,6 +22,7 @@ class DockPreview extends StatefulWidget {
   final ValueChanged<int> selectSlot;
   final GlobalKey anchor;
   final Map? status;
+  final String? device;
   final bool active, busy;
   final ValueChanged<bool> lock;
   @override
@@ -38,7 +41,7 @@ class _DockPreviewState extends State<DockPreview> {
   bool cover = true, playing = false, working = false;
   int get count => art?.frames.length ?? 0;
   bool get animated => count > 1;
-  Map? get mouse => widget.status?['mouse'];
+  Map? get mouse => widget.device == null ? null : widget.status?['mouse'];
   bool get valid => art != null;
   @override
   void initState() {
@@ -112,7 +115,7 @@ class _DockPreviewState extends State<DockPreview> {
     try {
       await task();
     } catch (e) {
-      notify(e is PlatformException ? e.message ?? 'Ошибка дока' : '$e');
+      if (mounted) notify(context.failure(e));
     } finally {
       if (mounted) {
         widget.lock(false);
@@ -146,7 +149,9 @@ class _DockPreviewState extends State<DockPreview> {
       'frames': bytes.takeBytes(),
       'ms': animated ? art!.times : [0],
     });
-    if (saved == true) notify('Сохранено на Mac • 128 × 128');
+    if (mounted && saved == true) {
+      notify(context.tr('Сохранено на Mac • 128 × 128'));
+    }
   });
   Future<void> send() async {
     if (!valid || mouse == null || widget.busy || working) return;
@@ -154,43 +159,58 @@ class _DockPreviewState extends State<DockPreview> {
     schedule();
     final snapshot = face(frame);
     final target = slot;
+    final device = widget.device;
     final yes = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: Text('Заменить изображение в слоте №$target?'),
+        title: Text(context.tr('Заменить изображение в слоте №@1?', target)),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             CustomPaint(painter: snapshot, size: const Size.square(128)),
             const SizedBox(height: 12),
             Text(
-              '${animated ? "Только кадр ${frame + 1} из $count. " : ""}На доке останется статичная картинка. Предыдущее содержимое слота будет потеряно. Не отключайте док до конца передачи.',
+              (animated
+                      ? context.tr('Только кадр @1 из @2. ', frame + 1, count)
+                      : '') +
+                  context.tr(
+                    'На доке останется статичная картинка. Предыдущее содержимое слота будет потеряно. Не отключайте док до конца передачи.',
+                  ),
             ),
           ],
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Отмена'),
+            child: Text(context.tr('Отмена')),
           ),
           FilledButton(
             onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Записать кадр'),
+            child: Text(context.tr('Записать кадр')),
           ),
         ],
       ),
     );
-    if (yes != true || !mounted) return;
+    if (yes != true || !mounted || widget.device != device || mouse == null) {
+      return;
+    }
     await run(() async {
       setState(() => progress = 0);
       final sent = await channel.invokeMethod<int>('display', {
+        'device': device,
         'slot': target,
         'rgba': await snapshot.rgba(),
       });
       if (sent != 586) {
         throw const FormatException('Данные отправлены не полностью');
       }
-      notify('Отправлено 586 пакетов. Проверьте слот №$target на доке.');
+      if (!mounted) return;
+      notify(
+        context.tr(
+          'Отправлено 586 пакетов. Проверьте слот №@1 на доке.',
+          target,
+        ),
+      );
     });
   }
 
@@ -251,16 +271,18 @@ class _DockPreviewState extends State<DockPreview> {
                     OutlinedButton.icon(
                       onPressed: pick,
                       icon: const Icon(Icons.folder_open, size: 16),
-                      label: const Text('Открыть файл'),
+                      label: Text(context.tr('Открыть файл')),
                     ),
                     if (art == null)
-                      const Text(
-                        'GIF, PNG, JPEG, WebP, BMP, HEIC и TIFF • до 16 МБ',
+                      Text(
+                        context.tr(
+                          'GIF, PNG, JPEG, WebP, BMP, HEIC и TIFF • до 16 МБ',
+                        ),
                         style: caption,
                       )
                     else ...[
                       segments(
-                        ['Обрезать', 'Вписать'],
+                        [context.tr('Обрезать'), context.tr('Вписать')],
                         cover ? 0 : 1,
                         (i) => setState(() {
                           reset();
@@ -269,7 +291,7 @@ class _DockPreviewState extends State<DockPreview> {
                       ),
                       TextButton(
                         onPressed: () => changeArt(null),
-                        child: const Text('Очистить редактор'),
+                        child: Text(context.tr('Очистить редактор')),
                       ),
                     ],
                   ],
@@ -291,7 +313,7 @@ class _DockPreviewState extends State<DockPreview> {
                 ),
                 TextButton(
                   onPressed: () => setState(reset),
-                  child: const Text('Сбросить'),
+                  child: Text(context.tr('Сбросить')),
                 ),
               ],
             ),
@@ -299,7 +321,9 @@ class _DockPreviewState extends State<DockPreview> {
             Row(
               children: [
                 IconButton(
-                  tooltip: playing ? 'Пауза' : 'Воспроизвести',
+                  tooltip: playing
+                      ? context.tr('Пауза')
+                      : context.tr('Воспроизвести'),
                   onPressed: () {
                     setState(() => playing = !playing);
                     schedule();
@@ -321,20 +345,27 @@ class _DockPreviewState extends State<DockPreview> {
                   ),
                 ),
                 Text(
-                  '${frame + 1} / $count  ·  ${art!.times[frame]} мс',
+                  context.tr(
+                    '@1 / @2  ·  @3 мс',
+                    frame + 1,
+                    count,
+                    art!.times[frame],
+                  ),
                   style: caption,
                 ),
               ],
             ),
           const Divider(),
-          const Text(
-            'На доке нажимайте кнопку у USB-C. После часов идут картинки 1–5 и GIF. Пустые слоты пропускаются. Выбор ниже задаёт только адрес записи.',
+          Text(
+            context.tr(
+              'На доке нажимайте кнопку у USB-C. После часов идут картинки 1–5 и GIF. Пустые слоты пропускаются. Выбор ниже задаёт только адрес записи.',
+            ),
             style: caption,
           ),
           Row(
             children: [
               Text(
-                'Запись в слот\n⌘1 – ⌘5',
+                context.tr('Запись в слот\n⌘1 – ⌘5'),
                 key: widget.anchor,
                 style: caption,
               ),
@@ -350,10 +381,14 @@ class _DockPreviewState extends State<DockPreview> {
           ),
           Text(
             !valid
-                ? 'Откройте изображение или GIF для предпросмотра.'
+                ? context.tr('Откройте изображение или GIF для предпросмотра.')
                 : animated
-                ? 'На Mac сохраняется вся анимация. На док можно отправить выбранный кадр.'
-                : 'Для перемещения перетащите картинку в области просмотра.',
+                ? context.tr(
+                    'На Mac сохраняется вся анимация. На док можно отправить выбранный кадр.',
+                  )
+                : context.tr(
+                    'Для перемещения перетащите картинку в области просмотра.',
+                  ),
             style: caption,
           ),
           if (progress != null) LinearProgressIndicator(value: progress! / 586),
@@ -364,12 +399,18 @@ class _DockPreviewState extends State<DockPreview> {
             children: [
               OutlinedButton(
                 onPressed: valid && !locked ? export : null,
-                child: Text(animated ? 'Сохранить GIF' : 'Сохранить PNG'),
+                child: Text(
+                  animated
+                      ? context.tr('Сохранить GIF')
+                      : context.tr('Сохранить PNG'),
+                ),
               ),
               FilledButton(
                 onPressed: valid && mouse != null && !locked ? send : null,
                 child: Text(
-                  progress == null ? 'На док • слот №$slot' : '$progress / 586',
+                  progress == null
+                      ? context.tr('На док • слот №@1', slot)
+                      : '$progress / 586',
                 ),
               ),
             ],

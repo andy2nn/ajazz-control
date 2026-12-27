@@ -20,6 +20,17 @@ void main() {
       };
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
           .setMockMethodCallHandler(bridge, (call) async {
+            if (call.method == 'devices') {
+              return [
+                {
+                  'id': 'dock',
+                  'pair': '3151:5007',
+                  'name': 'AJAZZ 2.4G 8K',
+                  'transport': 'USB',
+                  'supported': true,
+                },
+              ];
+            }
             if (call.method == 'load') return null;
             if (call.method == 'telemetry') {
               return {'charge': 71, 'ready': true};
@@ -80,7 +91,11 @@ void main() {
       await tap(find.text('Применить DPI'));
       await tap(find.text('Записать в мышь'));
       expect(writes.single.method, 'applyDpi');
-      expect(writes.single.arguments, {'value': 1250, 'token': 'original'});
+      expect(writes.single.arguments, {
+        'value': 1250,
+        'token': 'original',
+        'device': 'dock',
+      });
       expect(find.text('1250 DPI   ·   1000 Гц'), findsOneWidget);
       await t.pump(const Duration(seconds: 5));
       await t.pumpAndSettle();
@@ -88,7 +103,11 @@ void main() {
       await tap(find.text('Применить частоту'));
       await tap(find.text('Записать в мышь'));
       expect(writes.last.method, 'applyRate');
-      expect(writes.last.arguments, {'value': 500, 'token': 'after'});
+      expect(writes.last.arguments, {
+        'value': 500,
+        'token': 'after',
+        'device': 'dock',
+      });
       expect(find.text('Применить DPI'), findsNothing);
       expect(find.text('Настройки изменились'), findsWidgets);
       expect(find.byType(AlertDialog), findsNothing);

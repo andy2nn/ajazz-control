@@ -1,3 +1,4 @@
+import 'language.dart';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'style.dart';
@@ -34,7 +35,7 @@ class MouseArt extends StatelessWidget {
                     left: points[i].dx - 15,
                     top: points[i].dy - 15,
                     child: Tooltip(
-                      message: buttons[i],
+                      message: context.tr(buttons[i]),
                       child: Material(
                         color: active == i ? aqua : ink,
                         shape: const CircleBorder(

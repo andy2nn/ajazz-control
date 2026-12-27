@@ -1,5 +1,10 @@
+import 'language.dart';
 import 'dart:async';
 import 'style.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
+import 'desktop.dart';
+import 'package:flutter/cupertino.dart'
+    show CupertinoIcons, CupertinoActivityIndicator;
 import 'hardware.dart';
 import 'device_panel.dart';
 import 'dart:convert';
@@ -8,22 +13,63 @@ import 'package:flutter/services.dart';
 import 'profile.dart';
 import 'preview.dart';
 
-void main() => runApp(const Control());
 const bridge = MethodChannel('ajazz/control');
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  String? language;
+  try {
+    language = await bridge.invokeMethod<String>('language');
+  } on PlatformException {
+    language = null;
+  }
+  runApp(Control(initialLanguage: language ?? 'ru'));
+}
 
-class Control extends StatelessWidget {
-  const Control({super.key});
+class Control extends StatefulWidget {
+  const Control({super.key, this.initialLanguage = 'ru'});
+  final String initialLanguage;
+  @override
+  State<Control> createState() => _ControlState();
+}
+
+class _ControlState extends State<Control> {
+  late String language = languageNames.containsKey(widget.initialLanguage)
+      ? widget.initialLanguage
+      : 'ru';
+  final messenger = GlobalKey<ScaffoldMessengerState>();
+  Future<void> changeLanguage(String code) async {
+    if (code == language || !languageNames.containsKey(code)) return;
+    setState(() => language = code);
+    try {
+      await bridge.invokeMethod<void>('setLanguage', code);
+    } on PlatformException {
+      final state = messenger.currentState;
+      if (state != null && state.mounted) {
+        state.showSnackBar(
+          SnackBar(
+            content: Text(state.context.tr('Не удалось сохранить язык')),
+          ),
+        );
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) => MaterialApp(
     debugShowCheckedModeBanner: false,
     title: 'AJAZZ Control',
-    theme: theme,
-    home: const Dashboard(),
+    theme: language == 'zh' ? chineseTheme : theme,
+    scaffoldMessengerKey: messenger,
+    locale: Locale(language),
+    supportedLocales: const [Locale('ru'), Locale('en'), Locale('zh')],
+    localizationsDelegates: GlobalMaterialLocalizations.delegates,
+    home: Dashboard(changeLanguage: changeLanguage),
   );
 }
 
 class Dashboard extends StatefulWidget {
-  const Dashboard({super.key});
+  const Dashboard({super.key, required this.changeLanguage});
+  final ValueChanged<String> changeLanguage;
   @override
   State<Dashboard> createState() => _DashboardState();
 }
@@ -63,30 +109,69 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
     if (state == AppLifecycleState.resumed) poll();
   }
 
+  List<FoundMouse> devices = [];
+  FoundMouse? active;
+  bool get canRead => active?.supported == true;
+  Map<String, String> get target => {'device': active!.id};
+  Future<void> scan(int seq, {String? requested}) async {
+    final results = await bridge.invokeListMethod<Map>('devices');
+    if (!mounted || operation != seq) return;
+    final next = (results ?? []).map(FoundMouse.new).toList();
+    final selected =
+        next.where((d) => d.id == (requested ?? active?.id)).firstOrNull ??
+        next.firstOrNull;
+    final changed =
+        active?.id != selected?.id || selected?.supported != active?.supported;
+    setState(() {
+      devices = next;
+      active = selected;
+      if (changed || !canRead) {
+        status = null;
+        lastSample = null;
+        lastClock = null;
+        clockError = null;
+        error = null;
+      }
+    });
+  }
+
   Future<void> poll() async {
-    if (!mounted || busy || polling) return;
+    if (!mounted ||
+        busy ||
+        polling ||
+        ModalRoute.of(context)?.isCurrent == false) {
+      return;
+    }
     polling = true;
     final seq = operation;
-
     try {
-      final fresh = await bridge.invokeMapMethod('telemetry');
+      await scan(seq);
+      if (!mounted || busy || seq != operation || !canRead) return;
+      final fresh = await bridge.invokeMapMethod('telemetry', target);
       if (!mounted || busy || seq != operation || fresh == null) return;
-      final now = DateTime.now();
-
       final awake = fresh['ready'] == true;
       final current = mouse;
+      final identifiedOnly =
+          awake && status?['radioID'] != null && status?['radioID'] != 1755;
+      final previous = status;
       setState(() {
-        lastSample = fresh['charge'] == null ? null : now;
+        lastSample = fresh['charge'] == null ? null : DateTime.now();
         status = {
           ...fresh,
+          if (identifiedOnly) ...{
+            'radioID': previous?['radioID'],
+            'modelHint': previous?['modelHint'],
+            'mouseError': previous?['mouseError'],
+          },
           if (awake && current != null) 'mouse': current,
           if (!awake)
-            'mouseError': 'Мышь не отвечает. Ожидаю связь с ресивером…',
+            'mouseError':
+                'Мышь не отвечает. Проверьте режим 2,4 ГГц и разбудите её движением.',
         };
         error = null;
       });
-      if (awake && current == null) {
-        final full = await bridge.invokeMapMethod('status');
+      if (awake && current == null && !identifiedOnly) {
+        final full = await bridge.invokeMapMethod('status', target);
         if (!mounted || busy || seq != operation) return;
         setState(() {
           status = full;
@@ -94,7 +179,7 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
         });
       }
     } catch (e) {
-      if (mounted && !busy && operation == seq) {
+      if (mounted && !busy && seq == operation) {
         setState(() {
           lastSample = null;
           status = null;
@@ -148,20 +233,28 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
       }
       if (mounted) setState(() => loaded = true);
     } catch (e) {
-      message('Профили недоступны. Сохранение отключено. $e');
+      if (!mounted) return;
+      message(
+        context.tr(
+          'Профили недоступны. Сохранение отключено. @1',
+          context.failure(e),
+        ),
+      );
     }
   }
 
   Future<void> save() async {
     try {
       await bridge.invokeMethod('save', jsonEncode(profiles));
-      message('Три профиля сохранены на Mac');
+      if (!mounted) return;
+      message(context.tr('Три профиля сохранены на Mac'));
     } catch (e) {
-      message('Не удалось сохранить: $e');
+      if (!mounted) return;
+      message(context.tr('Не удалось сохранить: @1', context.failure(e)));
     }
   }
 
-  Future<void> refresh() async {
+  Future<void> refresh({String? requested}) async {
     if (busy) return;
     operation++;
     lastSample = null;
@@ -171,7 +264,10 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
       error = null;
     });
     try {
-      status = await bridge.invokeMapMethod('status');
+      final seq = operation;
+      await scan(seq, requested: requested);
+      if (!mounted || seq != operation || !canRead) return;
+      status = await bridge.invokeMapMethod('status', target);
 
       if (status?['charge'] != null) lastSample = DateTime.now();
     } catch (e) {
@@ -183,7 +279,7 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
 
   Map? get mouse => status?['mouse'] as Map?;
   Future<void> apply(bool isDpi, int next) async {
-    if (busy || mouse == null) return;
+    if (busy || !canRead || mouse == null) return;
     operation++;
     final token = mouse!['token'];
     setState(() {
@@ -193,45 +289,66 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
     try {
       final response = await bridge.invokeMapMethod(
         isDpi ? 'applyDpi' : 'applyRate',
-        {'value': next, 'token': token},
+        {...target, 'value': next, 'token': token},
       );
       if (response == null || response[isDpi ? 'dpi' : 'rate'] != next) {
         throw const FormatException('Нет подтверждения мыши');
       }
       if (!mounted) return;
       status = {...?status, 'mouse': response};
-      message('Проверено чтением: $next ${isDpi ? "DPI" : "Гц"}');
+      message(
+        context.tr(
+          'Проверено чтением: @1 @2',
+          next,
+          isDpi ? "DPI" : context.tr("Гц"),
+        ),
+      );
     } catch (e) {
       status = null;
       error = e is PlatformException ? e.message : e.toString();
-      message(error ?? 'Ошибка связи');
+      if (mounted) {
+        message(
+          error == null
+              ? context.tr(context.tr('Ошибка связи'))
+              : context.failure(error!),
+        );
+      }
     } finally {
       if (mounted) setState(() => busy = false);
     }
   }
 
   Future<void> sync() async {
-    if (busy) return;
+    if (busy || !canRead || mouse == null) return;
+    final device = active!.id;
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Отправить время Mac?'),
-        content: const Text(
-          'Две проверки на этом доке не подтвердили изменение штатных часов. Отправить время один раз? Содержимое слотов не изменится.',
+        title: Text(context.tr('Отправить время Mac?')),
+        content: Text(
+          context.tr(
+            'Две проверки на этом доке не подтвердили изменение штатных часов. Отправить время один раз? Содержимое слотов не изменится.',
+          ),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Отмена'),
+            child: Text(context.tr('Отмена')),
           ),
           FilledButton(
             onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Установить'),
+            child: Text(context.tr('Установить')),
           ),
         ],
       ),
     );
-    if (ok != true || !mounted || busy) return;
+    if (ok != true ||
+        !mounted ||
+        busy ||
+        active?.id != device ||
+        mouse == null) {
+      return;
+    }
 
     await sendClock();
   }
@@ -240,17 +357,23 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
     operation++;
     setState(() => busy = true);
     try {
-      final ms = await bridge.invokeMethod<int>('syncClock');
+      final ms = await bridge.invokeMethod<int>('syncClock', target);
       lastClock = ms == null
           ? DateTime.now()
           : DateTime.fromMillisecondsSinceEpoch(ms);
       clockError = null;
       if (mounted) {
-        message('Отправлено ${stamp(lastClock)}. Сверьте штатный экран дока.');
+        message(
+          context.tr(
+            'Отправлено @1. Сверьте штатный экран дока.',
+            stamp(lastClock),
+          ),
+        );
       }
     } catch (e) {
+      if (!mounted) return;
       clockError = 'Не удалось отправить время.';
-      message('Ошибка синхронизации: $e');
+      message(context.tr('Ошибка синхронизации: @1', context.failure(e)));
     } finally {
       if (mounted) setState(() => busy = false);
     }
@@ -264,48 +387,61 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
       spacing: 14,
       children: [
         Panel([
-          section(Icons.schedule, 'Главная страница'),
-          const Text(
-            'Ниже показано время Mac. Синхронизация на этом доке не подтверждена. Изменить оформление встроенных страниц пока нельзя.',
+          section(Icons.schedule, context.tr('Главная страница')),
+          Text(
+            context.tr(
+              'Ниже показано время Mac. Синхронизация на этом доке не подтверждена. Изменить оформление встроенных страниц пока нельзя.',
+            ),
             style: caption,
           ),
           Row(
             children: [
               Expanded(child: ClockReference()),
               OutlinedButton(
-                onPressed: busy || status == null ? null : sync,
-                child: const Text('Синхронизировать часы'),
+                onPressed: busy || !canRead || mouse == null ? null : sync,
+                child: Text(context.tr('Синхронизировать часы')),
               ),
             ],
           ),
           Text(
-            clockError ??
-                'Последняя отправка за сеанс  ${stamp(lastClock)}   ·   Обратного чтения часов нет',
+            clockError != null
+                ? context.failure(clockError!)
+                : context.tr(
+                    'Последняя отправка за сеанс  @1   ·   Обратного чтения часов нет',
+                    stamp(lastClock),
+                  ),
             style: caption,
           ),
         ], gap: 12),
         Panel([
           section(
             Icons.tune,
-            'Параметры мыши',
+            context.tr('Параметры мыши'),
             end: IconButton(
-              tooltip: 'Прочитать параметры',
+              tooltip: context.tr('Прочитать параметры'),
               onPressed: busy ? null : refresh,
               icon: const Icon(Icons.refresh, size: 19),
             ),
           ),
-          const Text(
-            'Дважды нажмите кнопку возле USB-C для показа параметров по очереди. Одно короткое нажатие завершит показ.',
+          Text(
+            context.tr(
+              'Дважды нажмите кнопку возле USB-C для показа параметров по очереди. Одно короткое нажатие завершит показ.',
+            ),
             style: caption,
           ),
           Row(
             children: [
               for (final v in [
                 ('DPI', m?['dpi'] ?? '—'),
-                ('Частота', m == null ? '—' : '${m["rate"]} Гц'),
                 (
-                  'Отрыв',
-                  lod is int && lod >= 0 && lod <= 2 ? '${lod + 1} мм' : '—',
+                  context.tr('Частота'),
+                  m == null ? '—' : context.tr('@1 Гц', m["rate"]),
+                ),
+                (
+                  context.tr('Отрыв'),
+                  lod is int && lod >= 0 && lod <= 2
+                      ? context.tr('@1 мм', lod + 1)
+                      : '—',
                 ),
               ])
                 Expanded(
@@ -329,21 +465,29 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
-                  'Заряд по USB   ${charge ?? "—"}${charge == null ? "" : "%"}',
+                  context.tr(
+                    'Заряд по USB   @1@2',
+                    charge ?? "—",
+                    charge == null ? "" : "%",
+                  ),
                 ),
               ),
               Text(stamp(lastSample), style: caption),
             ],
           ),
-          const Text(
-            'Док сам показывает зарядку и состояние связи. Здесь отображается ответ ресивера раз в 5 секунд.',
+          Text(
+            context.tr(
+              'Док сам показывает зарядку и состояние связи. Здесь отображается ответ ресивера раз в 5 секунд.',
+            ),
             style: caption,
           ),
         ], gap: 11),
         Panel([
-          section(Icons.photo_library_outlined, 'Картинки на доке'),
-          const Text(
-            'Короткое нажатие кнопки возле USB-C переключает часы → слоты 1–5 → GIF → часы. Пустые слоты пропускаются. ⌘1–⌘5 открывают слот в редакторе без записи.',
+          section(Icons.photo_library_outlined, context.tr('Картинки на доке')),
+          Text(
+            context.tr(
+              'Короткое нажатие кнопки возле USB-C переключает часы → слоты 1–5 → GIF → часы. Пустые слоты пропускаются. ⌘1–⌘5 открывают слот в редакторе без записи.',
+            ),
             style: caption,
           ),
         ], gap: 10),
@@ -351,7 +495,6 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
     );
   }
 
-  static const tabs = ['Параметры', 'Кнопки', 'Профили', 'Док-станция'];
   void navigate(int n) {
     ScaffoldMessenger.of(context).removeCurrentSnackBar();
     FocusManager.instance.primaryFocus?.unfocus();
@@ -362,211 +505,197 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
   void details() => showDialog<void>(
     context: context,
     builder: (ctx) => AlertDialog(
-      title: const Text('Подключение'),
-      content: SelectableText(
-        'AJAZZ 2.4G 8K\nUSB 3151:5007   ·   HID FFFF:0002\nFeature 64 байта\n\nID мыши   ${mouse?["model"] ?? "—"}\nF7   ${status?["header"] ?? "—"}\n\n${error ?? status?["mouseError"] ?? status?["telemetryError"] ?? "Опрос заряда каждые 5 секунд."}\n\nЗаряд получен   ${stamp(lastSample)}\nВремя отправлено   ${stamp(lastClock)}\nAJAZZ Control   1.5.0',
+      title: Text(context.tr('Подключение')),
+      content: SingleChildScrollView(
+        child: SelectableText(
+          [
+            if (active != null) ...[
+              context.tr(active!.name),
+              '${active!.link}   ·   ${active!.pair}',
+              if (active!.family.isNotEmpty)
+                context.tr('Семейство по ID   @1', context.tr(active!.family)),
+              if (active!.tentative)
+                context.tr('Определение по косвенным признакам'),
+              if (!canRead)
+                context.tr('Только обнаружение. Команды не отправляются.'),
+              if (canRead) ...[
+                context.tr('HID FFFF:0002   ·   64 байта'),
+                context.tr(
+                  'ID мыши   @1',
+                  mouse?["model"] ?? status?["radioID"] ?? "—",
+                ),
+                'F7   ${status?["header"] ?? "—"}',
+                context.tr('Заряд получен   @1', stamp(lastSample)),
+                context.tr('Время отправлено   @1', stamp(lastClock)),
+              ],
+            ] else
+              context.tr('Совместимые устройства не найдены.'),
+            '',
+            error ??
+                status?['mouseError'] ??
+                status?['telemetryError'] ??
+                context.tr('Поиск устройств каждые 5 секунд.'),
+            '',
+            'AJAZZ Control   $release',
+          ].map((text) => context.failure(text)).join('\n'),
+        ),
       ),
       actions: [
         TextButton(
           onPressed: () => Navigator.pop(ctx),
-          child: const Text('Закрыть'),
+          child: Text(context.tr('Закрыть')),
         ),
       ],
     ),
   );
-  Widget header(bool small) => Container(
-    height: 64,
-    padding: EdgeInsets.symmetric(horizontal: small ? 12 : 26),
-    decoration: const BoxDecoration(
-      color: Color(0xff12161b),
-      border: Border(bottom: BorderSide(color: line)),
-    ),
-    child: Row(
-      children: [
-        const CustomPaint(size: Size.square(32), painter: Emblem()),
-        if (!small) ...[
-          const SizedBox(width: 10),
-          const Text(
-            'AJAZZ',
-            style: TextStyle(
-              fontSize: 19,
-              letterSpacing: 1.6,
-              fontWeight: FontWeight.w900,
-              fontStyle: FontStyle.italic,
-            ),
-          ),
-        ],
-        const Spacer(),
-        for (int i = 0; i < tabs.length; i++)
-          Material(
-            color: Colors.transparent,
-            child: InkWell(
-              onTap: () => navigate(i),
-              child: AnimatedContainer(
-                duration: const Duration(milliseconds: 170),
-                alignment: Alignment.center,
-                padding: EdgeInsets.symmetric(horizontal: small ? 10 : 17),
-                decoration: BoxDecoration(
-                  border: Border(
-                    bottom: BorderSide(
-                      width: 2,
-                      color: page == i ? aqua : Colors.transparent,
-                    ),
-                  ),
-                ),
-                child: Text(
-                  tabs[i],
-                  style: TextStyle(
-                    color: page == i ? aqua : muted,
-                    fontSize: 14,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ),
-            ),
-          ),
-        const Spacer(),
-        IconButton(
-          tooltip: 'Обновить',
-          onPressed: busy ? null : refresh,
-          icon: const Icon(Icons.refresh, size: 21),
-        ),
-        IconButton(
-          tooltip: 'Подключение',
-          onPressed: details,
-          icon: const Icon(Icons.info_outline, size: 20),
-        ),
-      ],
-    ),
-  );
-  Widget hero(bool small) {
-    final charge = status?['charge'];
-    final m = mouse;
-    return Container(
-      decoration: const BoxDecoration(
-        border: Border(right: BorderSide(color: line)),
-        gradient: LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: [Color(0xff181f26), Color(0xff10161b)],
-        ),
-      ),
-      padding: EdgeInsets.symmetric(
-        horizontal: small ? 12 : 25,
-        vertical: small ? 20 : 28,
-      ),
-      child: Column(
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Icon(Icons.circle, size: 7, color: m == null ? muted : aqua),
-              const SizedBox(width: 8),
-              Text(
-                m != null
-                    ? '2,4 ГГц'
-                    : busy
-                    ? 'Поиск…'
-                    : 'Нет связи',
-                style: caption,
-              ),
-              if (charge != null) ...[
-                const SizedBox(width: 16),
-                Icon(
-                  charge >= 95
-                      ? Icons.battery_full
-                      : charge >= 75
-                      ? Icons.battery_5_bar_rounded
-                      : charge >= 55
-                      ? Icons.battery_4_bar_rounded
-                      : charge >= 35
-                      ? Icons.battery_3_bar_rounded
-                      : charge >= 15
-                      ? Icons.battery_2_bar_rounded
-                      : Icons.battery_alert,
-                  size: 17,
-                  color: charge < 15 ? Colors.orange : aqua,
-                ),
-                const SizedBox(width: 3),
-                Text('$charge%', style: caption.copyWith(color: Colors.white)),
-              ],
-            ],
-          ),
-          const SizedBox(height: 5),
-          Text(
-            charge == null
-                ? 'Заряд недоступен'
-                : 'Заряд получен в ${stamp(lastSample)}',
-            style: caption.copyWith(fontSize: 11),
-          ),
-          const SizedBox(height: 10),
-          FittedBox(
-            child: Text(
-              'AJ159 APEX',
-              style: TextStyle(
-                fontWeight: FontWeight.w800,
-                fontSize: small ? 25 : 32,
-                letterSpacing: 1.2,
-              ),
-            ),
-          ),
-          Expanded(
-            child: ClipRect(
-              child: CustomPaint(
-                painter: const Halo(),
-                child: Padding(
-                  padding: EdgeInsets.symmetric(
-                    vertical: small ? 16 : 30,
-                    horizontal: small ? 25 : 46,
-                  ),
-                  child: RepaintBoundary(
-                    child: MouseArt(
-                      active: page == 1 ? selected : null,
-                      choose: page == 1
-                          ? (i) => setState(() => selected = i)
-                          : null,
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ),
-          if (m != null) ...[
-            Text(
-              'ПРОФИЛЬ ${m["profile"] + 1}   /   СТУПЕНЬ ${m["slot"] + 1}',
-              style: eyebrow,
-            ),
-            const SizedBox(height: 9),
-            FittedBox(
-              child: Text(
-                '${m["dpi"]} DPI   ·   ${m["rate"]} Гц',
-                style: digits.copyWith(fontSize: small ? 16 : 20),
-              ),
-            ),
-          ] else
-            Text(
-              status == null ? 'AJAZZ 2.4G 8K' : 'Ресивер подключён',
-              style: caption,
-            ),
-        ],
-      ),
-    );
+  void openEditor() {
+    setState(() => dockTab = 1);
+    navigate(3);
   }
+
+  Widget overview() => Overview(
+    device: active,
+    modelHint: status?["modelHint"],
+    mouse: mouse,
+    charge: status?['charge'],
+    stamp: stamp(lastSample),
+    note: error ?? status?['mouseError'],
+    busy: busy,
+    search: refresh,
+  );
+
+  Widget shortcuts() => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      const SizedBox(height: 12),
+      Text(context.tr('ДОСТУПНО БЕЗ МЫШИ'), style: eyebrow),
+      const SizedBox(height: 12),
+      Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(
+            child: QuickLink(
+              context.tr('Мои профили'),
+              context.tr('Настроить DPI и частоту'),
+              CupertinoIcons.square_stack,
+              () => navigate(2),
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: QuickLink(
+              context.tr('Открыть редактор'),
+              context.tr('Картинки и GIF для дока'),
+              CupertinoIcons.photo,
+              openEditor,
+            ),
+          ),
+        ],
+      ),
+      const SizedBox(height: 20),
+      Text(
+        context.tr(
+          'Настройка по USB проверена для AJ159 APEX через док 2,4 ГГц. Другие мыши AJAZZ могут отображаться без доступа к параметрам.',
+        ),
+        style: caption,
+      ),
+    ],
+  );
+
+  Widget mappingPage() => LayoutBuilder(
+    builder: (context, box) {
+      final diagram = RepaintBoundary(
+        child: MouseArt(
+          active: selected,
+          choose: (i) => setState(() => selected = i),
+        ),
+      );
+      if (box.maxWidth < 670) {
+        return Column(
+          spacing: 12,
+          children: [
+            SizedBox(height: 235, child: diagram),
+            local(true),
+          ],
+        );
+      }
+      return Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(
+            flex: 36,
+            child: SizedBox(
+              height: 440,
+              child: Center(child: SizedBox(height: 350, child: diagram)),
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(flex: 64, child: local(true)),
+        ],
+      );
+    },
+  );
+
+  Widget pageTitle() => Row(
+    children: [
+      Expanded(
+        child: Text(
+          [
+            context.tr('Мышь'),
+            context.tr('Схема кнопок'),
+            context.tr('Профили на Mac'),
+            context.tr('Экран дока'),
+          ][page],
+          style: const TextStyle(
+            fontWeight: FontWeight.w700,
+            fontSize: 23,
+            letterSpacing: -.6,
+          ),
+        ),
+      ),
+      if (page != 0 && mouse != null)
+        Padding(
+          padding: const EdgeInsets.only(right: 10),
+          child: Text(
+            context.tr(
+              'AJ159 APEX  ·  @1',
+              status?['charge'] == null
+                  ? context.tr('2,4 ГГц')
+                  : "${status!['charge']}%",
+            ),
+            style: caption,
+          ),
+        ),
+      if (busy) const CupertinoActivityIndicator(radius: 8),
+      const SizedBox(width: 6),
+      IconButton(
+        tooltip: context.tr('Обновить  ⌘R'),
+        onPressed: busy ? null : refresh,
+        icon: const Icon(CupertinoIcons.arrow_clockwise, size: 18),
+      ),
+    ],
+  );
 
   Widget local(bool mapping) => Panel([
     section(
       mapping ? Icons.mouse_outlined : Icons.layers_outlined,
-      mapping ? 'Кнопки · черновик на Mac' : 'Локальные профили',
+      mapping
+          ? context.tr('Локальные назначения')
+          : context.tr('Параметры профиля'),
     ),
     segments(
-      List.generate(3, (i) => 'Профиль ${i + 1}'),
+      List.generate(3, (i) => context.tr('Профиль @1', i + 1)),
       index,
       (i) => setState(() => index = i),
     ),
     Text(
       mapping
-          ? 'Выберите кнопку на схеме или в списке. Чтение и запись назначений на мыши пока недоступны.'
-          : 'Профиль хранится на Mac. Перенос значений в редактор требует отдельного подтверждения для записи на мышь.',
+          ? context.tr(
+              'Назначения сохраняются только на Mac. Выберите кнопку на схеме или в списке.',
+            )
+          : context.tr(
+              'Изменения сохраняются на Mac. Запись в мышь подтверждается отдельно.',
+            ),
       style: caption,
     ),
     if (mapping)
@@ -575,7 +704,7 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
         child: TextButton.icon(
           onPressed: () => setState(() => p.mapping.setAll(0, actions.take(6))),
           icon: const Icon(Icons.restart_alt),
-          label: const Text('Сбросить назначения в черновике'),
+          label: Text(context.tr('Сбросить назначения в черновике')),
         ),
       ),
     if (mapping)
@@ -586,7 +715,7 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
           child: InkWell(
             onTap: () => setState(() => selected = i),
             child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12),
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
               child: Row(
                 children: [
                   Text(
@@ -594,22 +723,61 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
                     style: digits.copyWith(color: i == selected ? aqua : muted),
                   ),
                   const SizedBox(width: 12),
-                  Expanded(child: Text(buttons[i])),
-                  DropdownButtonHideUnderline(
-                    child: DropdownButton<String>(
-                      value: p.mapping[i],
-                      items: [
-                        for (final name in actions)
-                          DropdownMenuItem(
-                            value: name,
+                  Expanded(child: Text(context.tr(buttons[i]))),
+                  PopupMenuButton<String>(
+                    tooltip: context.tr(
+                      'Назначение • @1',
+                      context.tr(buttons[i]),
+                    ),
+                    position: PopupMenuPosition.under,
+                    onOpened: () => setState(() => selected = i),
+                    onSelected: (v) => setState(() => p.mapping[i] = v),
+                    itemBuilder: (context) => [
+                      for (final name in actions)
+                        PopupMenuItem(
+                          value: name,
+                          height: 30,
+                          child: Row(
+                            children: [
+                              SizedBox(
+                                width: 20,
+                                child: name == p.mapping[i]
+                                    ? const Icon(
+                                        CupertinoIcons.checkmark,
+                                        size: 14,
+                                        color: aqua,
+                                      )
+                                    : null,
+                              ),
+                              Text(context.tr(name), style: smallText),
+                            ],
+                          ),
+                        ),
+                    ],
+                    child: Container(
+                      width: 155,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 5,
+                      ),
+                      decoration: BoxDecoration(
+                        color: const Color(0xff363a40),
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                      child: Row(
+                        children: [
+                          Expanded(
                             child: Text(
-                              name,
-                              style: const TextStyle(fontSize: 14),
+                              context.tr(p.mapping[i]),
+                              style: smallText,
                             ),
                           ),
-                      ],
-                      onTap: () => setState(() => selected = i),
-                      onChanged: (v) => setState(() => p.mapping[i] = v!),
+                          const Icon(
+                            CupertinoIcons.chevron_up_chevron_down,
+                            size: 12,
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                 ],
@@ -626,18 +794,22 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
                   p.dpi = mouse!['dpi'];
                   p.rate = mouse!['rate'];
                 });
-                message('DPI и частота скопированы. Сохраните профиль на Mac.');
+                message(
+                  context.tr(
+                    'DPI и частота скопированы. Сохраните профиль на Mac.',
+                  ),
+                );
               },
         icon: const Icon(Icons.download_outlined),
-        label: const Text('Скопировать DPI и частоту с мыши'),
+        label: Text(context.tr('Скопировать DPI и частоту с мыши')),
       ),
       DpiControl(
         key: ValueKey(index),
         value: p.dpi,
         onChange: (v) => setState(() => p.dpi = v),
-        label: 'Чувствительность, DPI',
+        label: context.tr('Чувствительность, DPI'),
       ),
-      const Text('Частота опроса, Гц', style: caption),
+      Text(context.tr('Частота опроса, Гц'), style: caption),
       segments(
         rates.map((v) => '$v').toList(),
         rates.indexOf(p.rate),
@@ -650,55 +822,22 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
                 setState(() => revision++);
                 navigate(0);
               },
-        child: const Text('Подставить в параметры мыши'),
+        child: Text(context.tr('Подставить в параметры мыши')),
       ),
     ],
     FilledButton(
       onPressed: loaded ? save : null,
-      child: const Text('Сохранить профили на Mac'),
+      child: Text(context.tr('Сохранить профили на Mac')),
     ),
   ], gap: mapping ? 10 : 16);
-  Widget unavailable() => Panel([
-    section(Icons.usb_off, 'Параметры недоступны'),
-    Text(
-      error ??
-          status?['mouseError'] ??
-          'Проверьте ресивер и разбудите мышь движением.',
-      style: caption,
-    ),
-    const Text(
-      'Подключите док к Mac по USB и включите 2,4 ГГц. Связь проверяется каждые 5 секунд. Без дока доступны локальные профили и редактор изображений.',
-      style: caption,
-    ),
-    Wrap(
-      spacing: 8,
-      runSpacing: 8,
-      children: [
-        OutlinedButton(
-          onPressed: () => navigate(2),
-          child: const Text('Мои профили'),
-        ),
-        OutlinedButton(
-          onPressed: () {
-            setState(() => dockTab = 1);
-            navigate(3);
-          },
-          child: const Text('Открыть редактор'),
-        ),
-      ],
-    ),
-    Align(
-      alignment: Alignment.centerLeft,
-      child: FilledButton.icon(
-        onPressed: refresh,
-        icon: const Icon(Icons.refresh),
-        label: const Text('Повторить подключение'),
-      ),
-    ),
-  ]);
   @override
   Widget build(BuildContext context) => CallbackShortcuts(
     bindings: {
+      const SingleActivator(LogicalKeyboardKey.keyR, meta: true): () {
+        if (ModalRoute.of(context)?.isCurrent == true && !busy) {
+          refresh();
+        }
+      },
       for (final (i, key) in [
         LogicalKeyboardKey.digit1,
         LogicalKeyboardKey.digit2,
@@ -711,111 +850,116 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
     child: Focus(autofocus: true, child: dashboard(context)),
   );
   Widget dashboard(BuildContext context) {
-    final size = MediaQuery.sizeOf(context);
-    final small = size.width < 900;
-    final padding = small ? 14.0 : 26.0;
+    final small = MediaQuery.sizeOf(context).width < 900;
     return Scaffold(
-      body: Column(
+      body: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          header(small),
-          SizedBox(
-            height: 2,
-            child: busy ? const LinearProgressIndicator() : null,
+          Rail(
+            page: page,
+            navigate: navigate,
+            devices: devices,
+            active: active,
+            connected: mouse != null,
+            busy: busy,
+            details: details,
+            changeLanguage: widget.changeLanguage,
+            choose: (d) {
+              navigate(0);
+              if (d.id != active?.id) {
+                refresh(requested: d.id);
+              }
+            },
           ),
           Expanded(
-            child: Row(
-              children: [
-                SizedBox(
-                  width: (size.width * .37).clamp(240, 480),
-                  child: hero(small),
-                ),
-                Expanded(
-                  child: SingleChildScrollView(
-                    controller: scroll,
-                    padding: EdgeInsets.all(padding),
-                    child: Center(
-                      child: ConstrainedBox(
-                        constraints: const BoxConstraints(maxWidth: 780),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            if (mouse != null)
-                              Offstage(
-                                offstage: page != 0,
-                                child: DevicePanel(
-                                  mouse: mouse!,
-                                  draft: p,
-                                  revision: revision,
-                                  busy: busy,
-                                  apply: apply,
-                                ),
-                              )
-                            else if (page == 0) ...[
-                              if (busy)
-                                const Center(
-                                  child: Padding(
-                                    padding: EdgeInsets.all(48),
-                                    child: Text(
-                                      'Читаю настройки мыши…',
-                                      style: caption,
-                                    ),
-                                  ),
-                                )
-                              else
-                                unavailable(),
-                            ],
-                            if (page == 1 || page == 2) local(page == 1),
-                            Offstage(
-                              key: const ValueKey('dock'),
-                              offstage: page != 3,
-                              child: TickerMode(
-                                enabled: page == 3,
-                                child: Column(
-                                  spacing: 16,
-                                  children: [
-                                    segments(
-                                      ['Штатные страницы', 'Картинки и GIF'],
-                                      dockTab,
-                                      (v) {
-                                        setState(() => dockTab = v);
-                                        scroll.jumpTo(0);
-                                      },
-                                    ),
-                                    if (dockTab == 0 && page == 3) stockPages(),
-                                    Offstage(
-                                      key: const ValueKey('editor'),
-                                      offstage: dockTab != 1,
-                                      child: Panel([
-                                        section(
-                                          Icons.desktop_windows_outlined,
-                                          'Редактор изображений',
-                                        ),
-                                        DockPreview(
-                                          active: page == 3 && dockTab == 1,
-                                          slot: writeSlot,
-                                          anchor: slotAnchor,
-                                          selectSlot: (v) =>
-                                              setState(() => writeSlot = v),
-                                          status: status,
-                                          busy: busy,
-                                          lock: (v) => setState(() {
-                                            operation++;
-                                            busy = v;
-                                          }),
-                                        ),
-                                      ]),
-                                    ),
-                                  ],
-                                ),
+            child: SingleChildScrollView(
+              controller: scroll,
+              padding: EdgeInsets.fromLTRB(
+                small ? 16 : 28,
+                18,
+                small ? 16 : 28,
+                24,
+              ),
+              child: Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 930),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      pageTitle(),
+                      const SizedBox(height: 16),
+                      if (page == 0) ...[
+                        overview(),
+                        const SizedBox(height: 14),
+                        if (mouse == null && !busy) shortcuts(),
+                      ],
+                      if (mouse != null)
+                        Offstage(
+                          key: const ValueKey('live'),
+                          offstage: page != 0,
+                          child: DevicePanel(
+                            key: ValueKey(active?.id),
+                            mouse: mouse!,
+                            draft: p,
+                            revision: revision,
+                            busy: busy,
+                            apply: apply,
+                          ),
+                        ),
+                      if (page == 1) mappingPage(),
+                      if (page == 2) local(false),
+                      Offstage(
+                        key: const ValueKey('dock'),
+                        offstage: page != 3,
+                        child: TickerMode(
+                          enabled: page == 3,
+                          child: Column(
+                            spacing: 16,
+                            children: [
+                              segments(
+                                [
+                                  context.tr('Штатные страницы'),
+                                  context.tr('Картинки и GIF'),
+                                ],
+                                dockTab,
+                                (v) {
+                                  setState(() => dockTab = v);
+                                  scroll.jumpTo(0);
+                                },
                               ),
-                            ),
-                          ],
+                              if (dockTab == 0 && page == 3) stockPages(),
+                              Offstage(
+                                key: const ValueKey('editor'),
+                                offstage: dockTab != 1,
+                                child: Panel([
+                                  section(
+                                    Icons.desktop_windows_outlined,
+                                    context.tr('Редактор изображений'),
+                                  ),
+                                  DockPreview(
+                                    active: page == 3 && dockTab == 1,
+                                    slot: writeSlot,
+                                    anchor: slotAnchor,
+                                    selectSlot: (v) =>
+                                        setState(() => writeSlot = v),
+                                    status: status,
+                                    device: canRead ? active?.id : null,
+                                    busy: busy,
+                                    lock: (v) => setState(() {
+                                      operation++;
+                                      busy = v;
+                                    }),
+                                  ),
+                                ]),
+                              ),
+                            ],
+                          ),
                         ),
                       ),
-                    ),
+                    ],
                   ),
                 ),
-              ],
+              ),
             ),
           ),
         ],
@@ -842,7 +986,7 @@ class _ClockReferenceState extends State<ClockReference> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            'Mac  ·  ${two(d.day)}.${two(d.month)}.${d.year}',
+            'Mac  ·  ${MaterialLocalizations.of(context).formatShortDate(d)}',
             style: caption,
           ),
           Text(

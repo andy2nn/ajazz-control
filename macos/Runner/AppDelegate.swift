@@ -4,6 +4,14 @@ import FlutterMacOS
 @main
 class AppDelegate: FlutterAppDelegate {
   static func main() {
+    if CommandLine.arguments.contains("--list-devices") {
+      let devices = Discovery.list().map { $0.filter { $0.key != "id" } }
+      if let json = try? JSONSerialization.data(withJSONObject:devices,options:[.sortedKeys]) {
+        print(String(decoding:json,as:UTF8.self))
+        exit(0)
+      }
+      exit(1)
+    }
     if CommandLine.arguments.contains("--dock-version") {
       do {
         print(try HIDPort.connect(.dock) { try Apex(port: $0).displayVersions() })

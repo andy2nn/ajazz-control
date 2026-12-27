@@ -43,13 +43,25 @@ struct Radio {
         }
         return data
     }
-    func identify() throws -> UInt32 {
+    // Model IDs observed in AJAZZ's receiver family. Labels are hints,
+    // never a reason to run the AJ159 settings protocol on another model.
+    static let models: [UInt32:String] = [
+        1754:"AJ159 PRO", 1755:"AJ159 APEX", 2349:"AJ159 APEX",
+        1851:"AJ179 PRO", 1852:"AJ179 APEX", 2360:"AJ179 APEX",
+        2616:"AJ179 TITAN", 2070:"AJ139 V2 MAX"
+    ]
+
+    private func radioID() throws -> UInt32 {
         try select()
         let data = try fetch(.identity)
-        let id = data[1...4].reversed().reduce(UInt32(0)) { ($0 << 8) | UInt32($1) }
-        guard id == 2349 || id == 1755 else { throw Failure("Неизвестный ID мыши: \(id)") }
+        return data[1...4].reversed().reduce(UInt32(0)) { ($0 << 8) | UInt32($1) }
+    }
+    func identify() throws -> UInt32 {
+        let id = try radioID()
+        guard id == 1755 else { throw Failure("Неизвестный ID мыши: \(id)") }
         return id
     }
+
 }
 
 enum Change {
@@ -129,7 +141,10 @@ struct MouseState: Equatable {
 
 extension Radio {
     func read() throws -> MouseState {
-        let id = try identify()
+        try settings(for: identify())
+    }
+    private func settings(for id: UInt32) throws -> MouseState {
+        guard id == 1755 else { throw Failure("Другая модель мыши") }
         let sensor = try fetch(.sensor)
         return try MouseState(id:id,sensor:sensor,stages:fetch(.dpi,profile:sensor[8]))
     }
@@ -157,13 +172,21 @@ extension Radio {
 }
 
 extension Radio {
-    static func inspect() throws -> [String:Any] {
-        try HIDPort.connect(.dock) { port in
+    static func inspect(selected: String? = nil) throws -> [String:Any] {
+        try HIDPort.connect(.dock,selected:selected) { port in
             var info: [String:Any] = [:]
             do { info = try Apex(port:port).telemetry() }
             catch { info["telemetryError"] = error.localizedDescription }
             do {
-                info["mouse"] = try Radio(port:port).read().info
+                let radio = Radio(port:port)
+                let id = try radio.radioID()
+                info["radioID"] = Int(id)
+                guard id == 1755 else {
+                    if let hint = models[id] { info["modelHint"] = hint }
+                    info["mouseError"] = "Настройки этой модели пока недоступны."
+                    return info
+                }
+                info["mouse"] = try radio.settings(for:id).info
                 info["ready"] = true
             } catch { info["mouseError"] = error.localizedDescription }
             return info

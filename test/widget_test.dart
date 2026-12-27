@@ -18,10 +18,31 @@ void main() {
     final calls = <String>[];
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(bridge, (call) async {
+          if (call.method == 'devices') {
+            return [
+              {
+                'id': 'dock',
+                'pair': '3151:5007',
+                'name': 'AJAZZ 2.4G 8K',
+                'transport': 'USB',
+                'supported': true,
+              },
+            ];
+          }
           calls.add(call.method);
           if (call.method == 'status') {
             return {
               'charge': 72,
+              'mouse': {
+                'model': 1755,
+                'profile': 0,
+                'slot': 0,
+                'rate': 1000,
+                'dpi': 1200,
+                'vertical': 1200,
+                'levels': [1200, 1600],
+                'token': 'sample',
+              },
               'ready': true,
               'header': '00 00 48 01 00 01 02 00',
             };
@@ -72,6 +93,17 @@ void main() {
   testWidgets('disconnect', (t) async {
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(bridge, (call) async {
+          if (call.method == 'devices') {
+            return [
+              {
+                'id': 'dock',
+                'pair': '3151:5007',
+                'name': 'AJAZZ 2.4G 8K',
+                'transport': 'USB',
+                'supported': true,
+              },
+            ];
+          }
           if (call.method == 'status') {
             throw PlatformException(code: 'hid', message: 'Нет USB');
           }

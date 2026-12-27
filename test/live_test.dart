@@ -11,6 +11,17 @@ void main() {
     int reads = 0;
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(bridge, (call) async {
+          if (call.method == 'devices') {
+            return [
+              {
+                'id': 'dock',
+                'pair': '3151:5007',
+                'name': 'AJAZZ 2.4G 8K',
+                'transport': 'USB',
+                'supported': true,
+              },
+            ];
+          }
           calls.add(call.method);
           if (call.method == 'load') return null;
           if (call.method == 'status') {

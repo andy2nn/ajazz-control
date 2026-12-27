@@ -1,4 +1,5 @@
 import Foundation
+import IOKit
 import IOKit.hid
 
 struct Failure: LocalizedError {
@@ -20,19 +21,16 @@ struct HIDPort: FeaturePort {
     let device: IOHIDDevice
     let size: Int
 
-    static func connect<T>(_ target: Target, action: (HIDPort) throws -> T) throws -> T {
+    static func connect<T>(_ target: Target, selected: String? = nil, action: (HIDPort) throws -> T) throws -> T {
         let manager = IOHIDManagerCreate(nil, 0)
         let match = ["VendorID":target.vendor, "ProductID":target.product,
                      "PrimaryUsagePage":target.page, "PrimaryUsage":target.usage]
         IOHIDManagerSetDeviceMatching(manager, match as CFDictionary)
         guard let devices = IOHIDManagerCopyDevices(manager) as? Set<IOHIDDevice>,
               let device = devices.first else { throw Failure("Док 3151:5007 не найден. Проверьте USB.") }
-        guard devices.count == 1,
-              IOHIDDeviceGetProperty(device, "MaxFeatureReportSize" as CFString) as? Int == target.size,
-              IOHIDDeviceGetProperty(device, "ReportDescriptor" as CFString) as? Data ==
-                Data([6,255,255,9,2,161,1,9,2,21,128,37,127,149,64,117,8,177,2,192]),
-              IOHIDDeviceGetProperty(device, "Product" as CFString) as? String == "AJAZZ 2.4G 8K"
-        else { throw Failure("Несколько доков или неожиданный дескриптор. Обмен отменён.") }
+        guard devices.count == 1, Discovery.matchesDock(device),
+              selected == nil || selected == Discovery.key(device)
+        else { throw Failure("Устройство изменилось или подключено несколько доков. Обновите список.") }
         try check(IOHIDDeviceOpen(device, 0), "Открытие HID")
         defer { IOHIDDeviceClose(device, 0) }
         return try action(HIDPort(device: device, size: target.size))
@@ -133,8 +131,8 @@ extension Apex {
         return result
     }
 
-    static func read() throws -> [String:Any] {
-        try HIDPort.connect(.dock) { try Apex(port: $0).telemetry() }
+    static func read(selected: String? = nil) throws -> [String:Any] {
+        try HIDPort.connect(.dock,selected:selected) { try Apex(port: $0).telemetry() }
     }
 }
 
@@ -151,5 +149,111 @@ extension Apex {
             throw Failure("Нет ответа о версии дисплея")
         }
         return (Int(reply[2])*256 + Int(reply[1]), Int(reply[4])*256 + Int(reply[3]))
+    }
+}
+
+// Passive inventory. Device names and the catalog are hints only. They never
+// grant access to a feature report. Do not retain serial numbers or BT addresses.
+struct MouseInterface {
+    let key: String
+    let vid, pid, location: Int
+    let product, manufacturer, transport: String
+    let pointer, control: Bool
+
+    var pair: String { String(format: "%04X:%04X", vid, pid) }
+    var family: String? {
+        switch (vid, pid) {
+        case (0x3151, 0x5007), (0x3151, 0x4027): return "AJAZZ APEX"
+        case (0x3151, 0x5008), (0x3151, 0x4026), (0x3151, 0x402d),
+             (0x248a, 0x5c2e), (0x248a, 0x5d2e), (0x248a, 0x5e2e),
+             (0x248a, 0x5c2f): return "Серия AJ"
+        case (0x3554, 0xf500), (0x3554, 0xf501), (0x3554, 0xf564),
+             (0x3554, 0xf567), (0x3554, 0xf545), (0x3554, 0xf547),
+             (0x3554, 0xf5d5): return "Серия AJ199"
+        default: return nil
+        }
+    }
+
+    var branded: Bool {
+        let text = (manufacturer + " " + product).uppercased()
+        return text.contains("AJAZZ") || text.contains("A-JAZZ") || text.contains("黑爵")
+    }
+    var modelName: String? {
+        let text = product.uppercased()
+        guard let range = text.range(of: #"\bAJ[ -]?[0-9]{2,4}[A-Z]?(?:[ -](?:APEX|PRO|MAX|MC|TITAN|V[0-9]+|ULTRA|SE|PLUS|LITE))*\b"#,
+                                     options: .regularExpression) else { return nil }
+        return String(text[range])
+    }
+
+    static func inventory(_ interfaces: [MouseInterface]) -> [[String:Any]] {
+        let groups = Dictionary(grouping: interfaces) { item in
+            item.location > 0 && item.transport == "USB"
+                ? "\(item.pair)-\(item.location)" : item.key
+        }
+        let controls = interfaces.filter(\.control).count
+        let rows: [[String:Any]] = groups.values.compactMap { group in
+            let members = group.sorted { $0.key < $1.key }
+            let controller = members.first(where: \.control)
+            let pointer = members.first(where: \.pointer)
+            guard let primary = controller ?? pointer else { return nil }
+            let branded = members.contains(where: \.branded)
+            let model = members.compactMap(\.modelName).first
+            guard branded || primary.family != nil || model != nil else { return nil }
+            let available = controller != nil && controls == 1
+            let name = model ?? (controller != nil ? "AJAZZ 2.4G 8K" :
+                (branded && !primary.product.isEmpty ? primary.product : primary.family ?? "Мышь AJAZZ"))
+            return ["id":primary.key, "name":name, "pair":primary.pair, "transport":primary.transport,
+                    "supported":available, "tentative":!branded,
+                    "ambiguous":controller != nil && !available,
+                    "family":primary.family ?? ""]
+        }
+        return rows.sorted {
+            if ($0["supported"] as? Bool) != ($1["supported"] as? Bool) { return $0["supported"] as? Bool == true }
+            return ($0["id"] as? String ?? "") < ($1["id"] as? String ?? "")
+        }
+    }
+}
+
+enum Discovery {
+    static func key(_ device: IOHIDDevice) -> String? {
+        var entry: UInt64 = 0
+        guard IORegistryEntryGetRegistryEntryID(IOHIDDeviceGetService(device), &entry) == KERN_SUCCESS,
+              entry != 0 else { return nil }
+        return String(entry)
+    }
+
+    static func matchesDock(_ device: IOHIDDevice) -> Bool {
+        let t = Target.dock
+        func field(_ key: String) -> Any? { IOHIDDeviceGetProperty(device, key as CFString) }
+        return field("VendorID") as? Int == t.vendor && field("ProductID") as? Int == t.product
+            && field("PrimaryUsagePage") as? Int == t.page && field("PrimaryUsage") as? Int == t.usage
+            && field("MaxFeatureReportSize") as? Int == t.size
+            && field("Product") as? String == "AJAZZ 2.4G 8K"
+            && field("ReportDescriptor") as? Data == Data([6,255,255,9,2,161,1,9,2,21,128,37,127,149,64,117,8,177,2,192])
+    }
+
+    static func list() -> [[String:Any]] {
+        let manager = IOHIDManagerCreate(nil, 0)
+        let dock = Target.dock
+        let filters = [
+            ["DeviceUsagePage":1,"DeviceUsage":2],
+            ["PrimaryUsagePage":1,"PrimaryUsage":2],
+            ["VendorID":dock.vendor,"ProductID":dock.product,
+             "PrimaryUsagePage":dock.page,"PrimaryUsage":dock.usage]
+        ]
+        IOHIDManagerSetDeviceMatchingMultiple(manager, filters as CFArray)
+        let devices = IOHIDManagerCopyDevices(manager) as? Set<IOHIDDevice> ?? []
+        let inputs: [MouseInterface] = devices.compactMap { device in
+            guard let id = key(device) else { return nil }
+            func number(_ k: String) -> Int { IOHIDDeviceGetProperty(device,k as CFString) as? Int ?? 0 }
+            func text(_ k: String) -> String {
+                let s = IOHIDDeviceGetProperty(device,k as CFString) as? String ?? ""
+                return String(s.prefix(80)).components(separatedBy:.controlCharacters).joined().trimmingCharacters(in:.whitespaces)
+            }
+            return MouseInterface(key:id, vid:number("VendorID"), pid:number("ProductID"),
+                location:number("LocationID"), product:text("Product"), manufacturer:text("Manufacturer"),
+                transport:text("Transport"), pointer:IOHIDDeviceConformsTo(device,1,2), control:matchesDock(device))
+        }
+        return MouseInterface.inventory(inputs)
     }
 }

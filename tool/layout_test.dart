@@ -6,6 +6,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ajazz_control/main.dart';
 import 'package:ajazz_control/style.dart';
+import 'package:ajazz_control/language.dart';
 
 void main() {
   testWidgets('Desktop layout snapshots', (t) async {
@@ -17,6 +18,10 @@ void main() {
         ..addFont(rootBundle.load('fonts/MaterialIcons-Regular.otf'));
       await icons.load();
       final bytes = File('/System/Library/Fonts/SFNS.ttf').readAsBytesSync();
+      final cjk = File('/System/Library/Fonts/Hiragino Sans GB.ttc');
+      final chinese = FontLoader('PingFang SC')
+        ..addFont(Future.value(ByteData.sublistView(cjk.readAsBytesSync())));
+      await chinese.load();
       for (final name in [
         'Roboto',
         '.AppleSystemUIFont',
@@ -28,10 +33,30 @@ void main() {
         await loader.load();
       }
     });
+    await t.runAsync(() async {
+      final icons = FontLoader('packages/cupertino_icons/CupertinoIcons')
+        ..addFont(
+          rootBundle.load('packages/cupertino_icons/assets/CupertinoIcons.ttf'),
+        );
+      await icons.load();
+    });
+    bool online = true;
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(
           bridge,
-          (call) async => call.method != 'status'
+          (call) async => call.method == 'devices'
+              ? (online
+                    ? [
+                        {
+                          'id': 'dock',
+                          'pair': '3151:5007',
+                          'name': 'AJAZZ 2.4G 8K',
+                          'transport': 'USB',
+                          'supported': true,
+                        },
+                      ]
+                    : [])
+              : call.method != 'status'
               ? null
               : {
                   'mouse': {
@@ -49,25 +74,66 @@ void main() {
                   'charge': 69,
                 },
         );
-    await t.pumpWidget(RepaintBoundary(key: key, child: const Control()));
-    await t.pumpAndSettle();
-    for (final size in [const Size(1080, 720), const Size(720, 500)]) {
-      t.view.physicalSize = size;
+    for (final code in ['ru', 'en', 'zh']) {
+      await t.pumpWidget(
+        RepaintBoundary(
+          key: key,
+          child: Control(key: ValueKey(code), initialLanguage: code),
+        ),
+      );
       await t.pumpAndSettle();
-      for (final tab in ['Параметры', 'Кнопки', 'Профили', 'Док-станция']) {
-        await t.tap(find.text(tab));
+      final ctx = t.element(find.byType(Dashboard));
+      String translated(String key) => ctx.tr(key);
+      for (final size in [const Size(1080, 720), const Size(720, 500)]) {
+        t.view.physicalSize = size;
         await t.pumpAndSettle();
-        final b =
-            key.currentContext!.findRenderObject() as RenderRepaintBoundary;
-        await t.runAsync(() async {
-          final img = await b.toImage();
-          File('build/${size.width.toInt()}-$tab.png').writeAsBytesSync(
-            (await img.toByteData(
-              format: ui.ImageByteFormat.png,
-            ))!.buffer.asUint8List(),
-          );
-          img.dispose();
-        });
+        for (final tab in [
+          'Параметры',
+          'Кнопки',
+          'Профили',
+          'Док-станция',
+          'Картинки и GIF',
+          'Офлайн',
+        ]) {
+          online = tab != 'Офлайн';
+          if (tab == 'Параметры' || !online) {
+            await t.tap(find.byTooltip(translated('Обновить  ⌘R')));
+            await t.pumpAndSettle();
+          }
+          if (tab == 'Док-станция') {
+            await t.tap(find.text(translated(tab)));
+            await t.pumpAndSettle();
+            await t.tap(find.text(translated('Штатные страницы')));
+          } else {
+            await t.tap(find.text(translated(online ? tab : 'Параметры')));
+          }
+          await t.pumpAndSettle();
+          if (code != 'ru') {
+            for (final node in t.widgetList<Text>(find.byType(Text))) {
+              final label = node.data ?? '';
+              if (!languageNames.values.contains(label)) {
+                expect(
+                  label,
+                  isNot(matches(RegExp('[а-яА-ЯёЁ]|@[123]'))),
+                  reason: '$code $tab • $label',
+                );
+              }
+            }
+          }
+          final b =
+              key.currentContext!.findRenderObject() as RenderRepaintBoundary;
+          await t.runAsync(() async {
+            final img = await b.toImage();
+            File(
+              'build/${code == 'ru' ? '' : '$code-'}${size.width.toInt()}-$tab.png',
+            ).writeAsBytesSync(
+              (await img.toByteData(
+                format: ui.ImageByteFormat.png,
+              ))!.buffer.asUint8List(),
+            );
+            img.dispose();
+          });
+        }
       }
     }
     await t.runAsync(() async {
