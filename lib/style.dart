@@ -1,3 +1,4 @@
+import 'package:flutter/cupertino.dart' show CupertinoIcons;
 import 'package:flutter/material.dart';
 
 const aqua = Color(0xff50e6d9),
@@ -23,61 +24,159 @@ const smallText = TextStyle(
   fontSize: 13,
   letterSpacing: -.1,
 );
-final shape = RoundedRectangleBorder(borderRadius: BorderRadius.circular(7));
+// Keep action geometry independent of the platform's default visual density,
+// icon presence, translation and enabled state.
+const controlHeight = 34.0;
+const actionWidth = 188.0;
+const controlCorners = BorderRadius.all(Radius.circular(8));
+const controlShape = RoundedRectangleBorder(borderRadius: controlCorners);
+const actionSize = Size(actionWidth, controlHeight);
+const iconSize = Size.square(controlHeight);
+const secondaryFill = Color(0xff33383e);
+const secondaryBorder = Color(0xff464c53);
+
+class DesktopMenu extends StatelessWidget {
+  const DesktopMenu({
+    super.key,
+    required this.label,
+    required this.tooltip,
+    required this.itemBuilder,
+    required this.onSelected,
+    this.onOpened,
+    this.leading,
+    this.width = actionWidth,
+    this.position = PopupMenuPosition.under,
+  });
+  final String label, tooltip;
+  final Widget? leading;
+  final double? width;
+  final PopupMenuItemBuilder<String> itemBuilder;
+  final ValueChanged<String> onSelected;
+  final VoidCallback? onOpened;
+  final PopupMenuPosition position;
+
+  @override
+  Widget build(BuildContext context) => Material(
+    color: secondaryFill,
+    shape: const RoundedRectangleBorder(
+      side: BorderSide(color: secondaryBorder),
+      borderRadius: controlCorners,
+    ),
+    child: PopupMenuButton<String>(
+      tooltip: tooltip,
+      borderRadius: controlCorners,
+      position: position,
+      onSelected: onSelected,
+      onOpened: onOpened,
+      itemBuilder: itemBuilder,
+      child: SizedBox(
+        width: width,
+        height: controlHeight,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 11),
+          child: Row(
+            children: [
+              if (leading != null) ...[leading!, const SizedBox(width: 9)],
+              Expanded(
+                child: Text(
+                  label,
+                  style: smallText.copyWith(color: snow),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              const Icon(
+                CupertinoIcons.chevron_up_chevron_down,
+                size: 12,
+                color: snow,
+              ),
+            ],
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+class ActionRow extends StatelessWidget {
+  const ActionRow(
+    this.children, {
+    super.key,
+    this.alignment = WrapAlignment.end,
+  });
+  final List<Widget> children;
+  final WrapAlignment alignment;
+  @override
+  Widget build(BuildContext context) =>
+      Wrap(alignment: alignment, spacing: 8, runSpacing: 8, children: children);
+}
+
 ButtonStyle desktopButton(
   String family, {
   bool primary = false,
-  bool quiet = false,
-}) => ButtonStyle(
-  visualDensity: VisualDensity.standard,
-  minimumSize: const WidgetStatePropertyAll(Size(28, 30)),
-  padding: const WidgetStatePropertyAll(
-    EdgeInsets.symmetric(horizontal: 13, vertical: 7),
-  ),
-  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-  textStyle: WidgetStatePropertyAll(
-    smallText.copyWith(
-      fontFamily: family,
-      fontFamilyFallback: cjkFallback,
-      fontWeight: primary ? FontWeight.w600 : FontWeight.w500,
+  bool icon = false,
+}) {
+  final size = icon ? iconSize : actionSize;
+  return ButtonStyle(
+    visualDensity: VisualDensity.standard,
+    fixedSize: WidgetStatePropertyAll(size),
+    minimumSize: WidgetStatePropertyAll(size),
+    maximumSize: WidgetStatePropertyAll(size),
+    padding: WidgetStatePropertyAll(
+      EdgeInsets.symmetric(horizontal: icon ? 0 : 10),
     ),
-  ),
-  foregroundColor: WidgetStateProperty.resolveWith(
-    (states) => states.contains(WidgetState.disabled)
-        ? const Color(0xff7f878f)
-        : primary
-        ? ink
-        : quiet
-        ? aqua
-        : snow,
-  ),
-  backgroundColor: WidgetStateProperty.resolveWith(
-    (states) => quiet
-        ? Colors.transparent
-        : states.contains(WidgetState.disabled)
-        ? const Color(0xff292d31)
-        : primary
-        ? aqua
-        : const Color(0xff34383e),
-  ),
-  overlayColor: WidgetStateProperty.resolveWith(
-    (s) => s.contains(WidgetState.pressed)
-        ? Colors.black12
-        : s.contains(WidgetState.hovered) || s.contains(WidgetState.focused)
-        ? Colors.white10
-        : Colors.transparent,
-  ),
-  side: WidgetStateProperty.resolveWith(
-    (s) => s.contains(WidgetState.focused)
-        ? const BorderSide(color: Colors.white70)
-        : quiet || primary
-        ? BorderSide.none
-        : const BorderSide(color: Color(0x18ffffff)),
-  ),
-  shape: WidgetStatePropertyAll(shape),
-  iconSize: const WidgetStatePropertyAll(16),
-  elevation: const WidgetStatePropertyAll(0),
-);
+    alignment: Alignment.center,
+    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+    textStyle: WidgetStatePropertyAll(
+      smallText.copyWith(
+        fontFamily: family,
+        fontFamilyFallback: cjkFallback,
+        fontWeight: FontWeight.w600,
+        height: 1.2,
+      ),
+    ),
+    foregroundBuilder: icon
+        ? null
+        : (context, states, child) =>
+              FittedBox(fit: BoxFit.scaleDown, child: child),
+    foregroundColor: WidgetStateProperty.resolveWith(
+      (states) => states.contains(WidgetState.disabled)
+          ? const Color(0xff959da7)
+          : primary
+          ? ink
+          : snow,
+    ),
+    backgroundColor: WidgetStateProperty.resolveWith((states) {
+      if (states.contains(WidgetState.disabled)) return const Color(0xff282c31);
+      if (states.contains(WidgetState.pressed)) {
+        return primary ? const Color(0xff35cabb) : const Color(0xff24292f);
+      }
+      if (states.contains(WidgetState.hovered)) {
+        return primary ? const Color(0xff74f0e5) : const Color(0xff424951);
+      }
+      return primary ? aqua : secondaryFill;
+    }),
+    side: WidgetStateProperty.resolveWith(
+      (states) => BorderSide(
+        color: states.contains(WidgetState.focused)
+            ? (primary ? snow : aqua)
+            : states.contains(WidgetState.disabled)
+            ? line
+            : primary
+            ? Colors.transparent
+            : states.contains(WidgetState.hovered)
+            ? const Color(0xff606a74)
+            : secondaryBorder,
+      ),
+    ),
+    shape: const WidgetStatePropertyAll(controlShape),
+    overlayColor: const WidgetStatePropertyAll(Colors.transparent),
+    animationDuration: const Duration(milliseconds: 110),
+    iconSize: const WidgetStatePropertyAll(16),
+    elevation: const WidgetStatePropertyAll(0),
+  );
+}
+
 final theme = desktopTheme(false);
 final chineseTheme = desktopTheme(true);
 ThemeData desktopTheme(bool chinese) {
@@ -118,18 +217,9 @@ ThemeData desktopTheme(bool chinese) {
       style: desktopButton(family, primary: true),
     ),
     outlinedButtonTheme: OutlinedButtonThemeData(style: desktopButton(family)),
-    textButtonTheme: TextButtonThemeData(
-      style: desktopButton(family, quiet: true),
-    ),
+    textButtonTheme: TextButtonThemeData(style: desktopButton(family)),
     iconButtonTheme: IconButtonThemeData(
-      style: IconButton.styleFrom(
-        minimumSize: const Size(30, 30),
-        padding: const EdgeInsets.all(6),
-        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-        foregroundColor: snow,
-        shape: shape,
-        hoverColor: Colors.white10,
-      ),
+      style: desktopButton(family, icon: true),
     ),
     popupMenuTheme: PopupMenuThemeData(
       color: const Color(0xff303338),
@@ -183,13 +273,16 @@ ThemeData desktopTheme(bool chinese) {
   );
 }
 
+double panelInset(BuildContext context) =>
+    MediaQuery.sizeOf(context).width < 900 ? 14 : 18;
+
 class Panel extends StatelessWidget {
   const Panel(this.children, {super.key, this.gap = 12});
   final List<Widget> children;
   final double gap;
   @override
   Widget build(BuildContext context) => Container(
-    padding: EdgeInsets.all(MediaQuery.sizeOf(context).width < 900 ? 14 : 18),
+    padding: EdgeInsets.all(panelInset(context)),
     decoration: BoxDecoration(
       color: surface,
       borderRadius: BorderRadius.circular(13),
@@ -222,10 +315,11 @@ Widget section(IconData icon, String name, {Widget? end}) => Row(
 );
 Widget segments(List<String> labels, int selected, ValueChanged<int> pick) =>
     Container(
-      padding: const EdgeInsets.all(3),
+      height: controlHeight,
+      padding: const EdgeInsets.all(2),
       decoration: BoxDecoration(
         color: const Color(0xff121417),
-        borderRadius: BorderRadius.circular(9),
+        borderRadius: controlCorners,
         border: Border.all(color: const Color(0xff30343a)),
       ),
       child: Row(
@@ -237,12 +331,12 @@ Widget segments(List<String> labels, int selected, ValueChanged<int> pick) =>
                 button: true,
                 child: AnimatedContainer(
                   duration: const Duration(milliseconds: 140),
-                  height: 29,
+                  height: controlHeight - 6,
                   decoration: BoxDecoration(
                     color: selected == i
                         ? const Color(0xff344749)
                         : Colors.transparent,
-                    borderRadius: BorderRadius.circular(6),
+                    borderRadius: BorderRadius.circular(5),
                     border: Border.all(
                       color: selected == i
                           ? const Color(0x3350e6d9)
@@ -252,7 +346,9 @@ Widget segments(List<String> labels, int selected, ValueChanged<int> pick) =>
                   child: Material(
                     color: Colors.transparent,
                     child: InkWell(
-                      borderRadius: BorderRadius.circular(6),
+                      borderRadius: BorderRadius.circular(5),
+                      hoverColor: Colors.white10,
+                      focusColor: aqua.withValues(alpha: .17),
                       onTap: () => pick(i),
                       child: Center(
                         child: Padding(

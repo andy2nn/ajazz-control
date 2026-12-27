@@ -226,9 +226,12 @@ class _DevicePanelState extends State<DevicePanel> {
                           right: i == levels.length - 1 ? 0 : 4,
                         ),
                         decoration: BoxDecoration(
-                          color: i == slot ? aqua.withValues(alpha: .09) : ink,
-                          borderRadius: BorderRadius.circular(7),
-                          border: Border.all(color: i == slot ? aqua : line),
+                          border: Border(
+                            bottom: BorderSide(
+                              color: i == slot ? aqua : line,
+                              width: 2,
+                            ),
+                          ),
                         ),
                         padding: const EdgeInsets.symmetric(
                           vertical: 7,
@@ -289,6 +292,7 @@ class _DevicePanelState extends State<DevicePanel> {
                     tooltip: context.tr('Отменить правку DPI'),
                     icon: const Icon(Icons.undo, size: 18),
                   ),
+                const SizedBox(width: 8),
                 FilledButton(
                   onPressed: axes && !widget.busy && dpi != m['dpi']
                       ? () => confirm(true)
@@ -332,6 +336,7 @@ class _DevicePanelState extends State<DevicePanel> {
                     tooltip: context.tr('Отменить правку частоты'),
                     icon: const Icon(Icons.undo, size: 18),
                   ),
+                const SizedBox(width: 8),
                 FilledButton(
                   onPressed: !widget.busy && rate != m['rate']
                       ? () => confirm(false)
@@ -341,10 +346,15 @@ class _DevicePanelState extends State<DevicePanel> {
               ],
             ),
           ]),
-          OutlinedButton.icon(
-            onPressed: widget.busy || !axes ? null : restoreDraft,
-            icon: const Icon(Icons.history),
-            label: Text(context.tr('Восстановить из копии…')),
+          Padding(
+            padding: EdgeInsets.symmetric(horizontal: panelInset(context) + 1),
+            child: ActionRow([
+              OutlinedButton.icon(
+                onPressed: widget.busy || !axes ? null : restoreDraft,
+                icon: const Icon(Icons.history),
+                label: Text(context.tr('Из резервной копии…')),
+              ),
+            ]),
           ),
         ],
       ),
@@ -414,63 +424,69 @@ class _DpiControlState extends State<DpiControl> {
         Row(
           children: [
             Expanded(child: Text(widget.label, style: caption)),
-            DecoratedBox(
-              decoration: BoxDecoration(
-                color: ink,
-                borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: line),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  IconButton(
-                    tooltip: '−50 DPI',
-                    onPressed: change != null && v > 50
-                        ? () => change(v - 50)
-                        : null,
-                    icon: const Icon(Icons.remove, size: 18),
-                  ),
-                  SizedBox(
-                    width: 78,
-                    height: 32,
-                    child: TextField(
-                      focusNode: focus,
-                      controller: input,
-                      enabled: change != null,
-                      textAlign: TextAlign.center,
-                      style: digits.copyWith(fontSize: 16),
-                      onChanged: (text) {
-                        final n = int.tryParse(text);
-                        if (n != null && n % 50 == 0 && n >= 50 && n <= 42000) {
-                          change?.call(n);
-                        }
-                      },
-                      onTapOutside: (_) => focus.unfocus(),
-                      onSubmitted: (_) => focus.unfocus(),
-                      inputFormatters: [
-                        FilteringTextInputFormatter.digitsOnly,
-                        LengthLimitingTextInputFormatter(5),
-                      ],
-                      decoration: InputDecoration(
-                        isDense: true,
-                        filled: true,
-                        fillColor: ink,
-                        contentPadding: const EdgeInsets.symmetric(vertical: 7),
-                        border: InputBorder.none,
-                        focusedBorder: const UnderlineInputBorder(
-                          borderSide: BorderSide(color: aqua),
+            SizedBox(
+              width: actionWidth,
+              height: controlHeight,
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  color: ink,
+                  borderRadius: controlCorners,
+                  border: Border.all(color: line),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    IconButton(
+                      tooltip: '−50 DPI',
+                      onPressed: change != null && v > 50
+                          ? () => change(v - 50)
+                          : null,
+                      icon: const Icon(Icons.remove, size: 18),
+                    ),
+                    Expanded(
+                      child: TextField(
+                        focusNode: focus,
+                        controller: input,
+                        enabled: change != null,
+                        textAlign: TextAlign.center,
+                        style: digits.copyWith(fontSize: 16),
+                        onChanged: (text) {
+                          final n = int.tryParse(text);
+                          if (n != null &&
+                              n % 50 == 0 &&
+                              n >= 50 &&
+                              n <= 42000) {
+                            change?.call(n);
+                          }
+                        },
+                        onTapOutside: (_) => focus.unfocus(),
+                        onSubmitted: (_) => focus.unfocus(),
+                        inputFormatters: [
+                          FilteringTextInputFormatter.digitsOnly,
+                          LengthLimitingTextInputFormatter(5),
+                        ],
+                        decoration: InputDecoration(
+                          isDense: true,
+                          filled: false,
+                          contentPadding: const EdgeInsets.symmetric(
+                            vertical: 7,
+                          ),
+                          border: InputBorder.none,
+                          focusedBorder: const UnderlineInputBorder(
+                            borderSide: BorderSide(color: aqua),
+                          ),
                         ),
                       ),
                     ),
-                  ),
-                  IconButton(
-                    tooltip: '+50 DPI',
-                    onPressed: change != null && v < 42000
-                        ? () => change(v + 50)
-                        : null,
-                    icon: const Icon(Icons.add, size: 18),
-                  ),
-                ],
+                    IconButton(
+                      tooltip: '+50 DPI',
+                      onPressed: change != null && v < 42000
+                          ? () => change(v + 50)
+                          : null,
+                      icon: const Icon(Icons.add, size: 18),
+                    ),
+                  ],
+                ),
               ),
             ),
           ],

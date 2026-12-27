@@ -68,7 +68,7 @@ void main() {
       }
 
       expect(find.text('1200 DPI   ·   1000 Гц'), findsOneWidget);
-      await tap(find.text('Восстановить из копии…'));
+      await tap(find.text('Из резервной копии…'));
       await tap(find.text('1600 DPI   ·   500 Гц'));
       expect(writes, isEmpty);
       expect(

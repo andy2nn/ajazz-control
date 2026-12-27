@@ -67,10 +67,16 @@ void main() {
     await tap('Профили');
     await tap('Профиль 2');
     await tap('8000');
-    await tap('Сохранить профили на Mac');
+    await tap('Сохранить на Mac');
     expect(calls, contains('save'));
     await tap('Кнопки');
     expect(find.text('Левая'), findsOneWidget);
+    await tap('Левый клик');
+    await tap('Отключена');
+    expect(find.text('Отключена'), findsOneWidget);
+    await tap('Сбросить назначения');
+    expect(find.text('Левый клик'), findsOneWidget);
+    expect(find.text('Отключена'), findsNothing);
     await tap('Док-станция');
     await tap('Синхронизировать часы');
     await tap('Отмена');

@@ -108,6 +108,48 @@ void main() {
             await t.tap(find.text(translated(online ? tab : 'Параметры')));
           }
           await t.pumpAndSettle();
+          if (tab == 'Кнопки') {
+            final menus = find.byWidgetPredicate(
+              (w) => w is DesktopMenu && w.width != null,
+            );
+            expect(menus, findsNWidgets(6));
+            final save = t.getRect(find.byType(FilledButton));
+            for (var i = 0; i < 6; i++) {
+              final menu = t.getRect(menus.at(i));
+              expect(menu.size, actionSize);
+              expect(menu.right, save.right);
+            }
+          }
+          // Validate actual layout constraints, including inherited desktop density.
+          for (final element
+              in find
+                  .byWidgetPredicate(
+                    (w) =>
+                        w is FilledButton ||
+                        w is OutlinedButton ||
+                        w is TextButton ||
+                        w is IconButton,
+                  )
+                  .evaluate()) {
+            final button = element.widget;
+            final bounds = (element.renderObject! as RenderBox).size;
+            final expected = button is IconButton ? iconSize : actionSize;
+            expect(bounds, expected, reason: '$code $tab • $button');
+            for (final box
+                in find
+                    .descendant(
+                      of: find.byWidget(button),
+                      matching: find.byType(FittedBox),
+                    )
+                    .evaluate()) {
+              final fitted = box.renderObject! as RenderFittedBox;
+              expect(
+                fitted.child!.size.width,
+                lessThanOrEqualTo(fitted.size.width * 1.04),
+                reason: '$code $tab • $button',
+              );
+            }
+          }
           if (code != 'ru') {
             for (final node in t.widgetList<Text>(find.byType(Text))) {
               final label = node.data ?? '';

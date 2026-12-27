@@ -570,28 +570,18 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
       const SizedBox(height: 12),
       Text(context.tr('ДОСТУПНО БЕЗ МЫШИ'), style: eyebrow),
       const SizedBox(height: 12),
-      Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Expanded(
-            child: QuickLink(
-              context.tr('Мои профили'),
-              context.tr('Настроить DPI и частоту'),
-              CupertinoIcons.square_stack,
-              () => navigate(2),
-            ),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: QuickLink(
-              context.tr('Открыть редактор'),
-              context.tr('Картинки и GIF для дока'),
-              CupertinoIcons.photo,
-              openEditor,
-            ),
-          ),
-        ],
-      ),
+      ActionRow([
+        OutlinedButton.icon(
+          onPressed: () => navigate(2),
+          icon: const Icon(CupertinoIcons.square_stack),
+          label: Text(context.tr('Мои профили')),
+        ),
+        OutlinedButton.icon(
+          onPressed: openEditor,
+          icon: const Icon(CupertinoIcons.photo),
+          label: Text(context.tr('Открыть редактор')),
+        ),
+      ], alignment: WrapAlignment.start),
       const SizedBox(height: 20),
       Text(
         context.tr(
@@ -610,7 +600,10 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
           choose: (i) => setState(() => selected = i),
         ),
       );
-      if (box.maxWidth < 670) {
+      // Keep both actions in one row when the diagram sits beside the list.
+      final listWidth =
+          2 * actionWidth + 8 + 2 * (panelInset(context) + 1) + 10;
+      if ((box.maxWidth - 12) * .64 < listWidth) {
         return Column(
           spacing: 12,
           children: [
@@ -682,6 +675,26 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
       mapping
           ? context.tr('Локальные назначения')
           : context.tr('Параметры профиля'),
+      end: mapping
+          ? null
+          : OutlinedButton.icon(
+              onPressed:
+                  mouse == null || busy || mouse!['vertical'] != mouse!['dpi']
+                  ? null
+                  : () {
+                      setState(() {
+                        p.dpi = mouse!['dpi'];
+                        p.rate = mouse!['rate'];
+                      });
+                      message(
+                        context.tr(
+                          'DPI и частота скопированы. Сохраните профиль на Mac.',
+                        ),
+                      );
+                    },
+              icon: const Icon(Icons.download_outlined),
+              label: Text(context.tr('Скопировать с мыши')),
+            ),
     ),
     segments(
       List.generate(3, (i) => context.tr('Профиль @1', i + 1)),
@@ -699,20 +712,12 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
       style: caption,
     ),
     if (mapping)
-      Align(
-        alignment: Alignment.centerLeft,
-        child: TextButton.icon(
-          onPressed: () => setState(() => p.mapping.setAll(0, actions.take(6))),
-          icon: const Icon(Icons.restart_alt),
-          label: Text(context.tr('Сбросить назначения в черновике')),
-        ),
-      ),
-    if (mapping)
       for (int i = 0; i < buttons.length; i++)
         Material(
           color: i == selected ? aqua.withValues(alpha: .08) : ink,
-          borderRadius: BorderRadius.circular(8),
+          borderRadius: controlCorners,
           child: InkWell(
+            borderRadius: controlCorners,
             onTap: () => setState(() => selected = i),
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
@@ -724,19 +729,20 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
                   ),
                   const SizedBox(width: 12),
                   Expanded(child: Text(context.tr(buttons[i]))),
-                  PopupMenuButton<String>(
+                  DesktopMenu(
+                    label: context.tr(p.mapping[i]),
                     tooltip: context.tr(
                       'Назначение • @1',
                       context.tr(buttons[i]),
                     ),
-                    position: PopupMenuPosition.under,
+
                     onOpened: () => setState(() => selected = i),
                     onSelected: (v) => setState(() => p.mapping[i] = v),
                     itemBuilder: (context) => [
                       for (final name in actions)
                         PopupMenuItem(
                           value: name,
-                          height: 30,
+                          height: controlHeight,
                           child: Row(
                             children: [
                               SizedBox(
@@ -754,31 +760,6 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
                           ),
                         ),
                     ],
-                    child: Container(
-                      width: 155,
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 5,
-                      ),
-                      decoration: BoxDecoration(
-                        color: const Color(0xff363a40),
-                        borderRadius: BorderRadius.circular(6),
-                      ),
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: Text(
-                              context.tr(p.mapping[i]),
-                              style: smallText,
-                            ),
-                          ),
-                          const Icon(
-                            CupertinoIcons.chevron_up_chevron_down,
-                            size: 12,
-                          ),
-                        ],
-                      ),
-                    ),
                   ),
                 ],
               ),
@@ -786,23 +767,6 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
           ),
         )
     else ...[
-      OutlinedButton.icon(
-        onPressed: mouse == null || busy || mouse!['vertical'] != mouse!['dpi']
-            ? null
-            : () {
-                setState(() {
-                  p.dpi = mouse!['dpi'];
-                  p.rate = mouse!['rate'];
-                });
-                message(
-                  context.tr(
-                    'DPI и частота скопированы. Сохраните профиль на Mac.',
-                  ),
-                );
-              },
-        icon: const Icon(Icons.download_outlined),
-        label: Text(context.tr('Скопировать DPI и частоту с мыши')),
-      ),
       DpiControl(
         key: ValueKey(index),
         value: p.dpi,
@@ -815,21 +779,35 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
         rates.indexOf(p.rate),
         (i) => setState(() => p.rate = rates[i]),
       ),
-      OutlinedButton(
-        onPressed: mouse == null || busy
-            ? null
-            : () {
-                setState(() => revision++);
-                navigate(0);
-              },
-        child: Text(context.tr('Подставить в параметры мыши')),
-      ),
     ],
-    FilledButton(
-      onPressed: loaded ? save : null,
-      child: Text(context.tr('Сохранить профили на Mac')),
+    const Divider(),
+    Padding(
+      padding: EdgeInsets.only(right: mapping ? 10 : 0),
+      child: ActionRow([
+        if (mapping)
+          OutlinedButton.icon(
+            onPressed: () =>
+                setState(() => p.mapping.setAll(0, actions.take(6))),
+            icon: const Icon(Icons.restart_alt),
+            label: Text(context.tr('Сбросить назначения')),
+          )
+        else
+          OutlinedButton(
+            onPressed: mouse == null || busy
+                ? null
+                : () {
+                    setState(() => revision++);
+                    navigate(0);
+                  },
+            child: Text(context.tr('Открыть в настройках')),
+          ),
+        FilledButton(
+          onPressed: loaded ? save : null,
+          child: Text(context.tr('Сохранить на Mac')),
+        ),
+      ]),
     ),
-  ], gap: mapping ? 10 : 16);
+  ], gap: mapping ? 8 : 16);
   @override
   Widget build(BuildContext context) => CallbackShortcuts(
     bindings: {

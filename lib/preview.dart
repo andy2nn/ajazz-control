@@ -248,19 +248,31 @@ class _DockPreviewState extends State<DockPreview> {
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
               art == null
-                  ? SizedBox.square(
-                      dimension: 192,
-                      child: OutlinedButton(
-                        onPressed: pick,
-                        child: const Icon(
-                          Icons.add_photo_alternate_outlined,
-                          size: 38,
+                  ? Tooltip(
+                      message: context.tr('Открыть файл'),
+                      child: Material(
+                        color: ink,
+                        shape: RoundedRectangleBorder(
+                          side: const BorderSide(color: line, width: 6),
+                          borderRadius: BorderRadius.circular(13),
+                        ),
+                        child: InkWell(
+                          onTap: pick,
+                          borderRadius: BorderRadius.circular(13),
+                          child: const SizedBox.square(
+                            dimension: 192,
+                            child: Icon(
+                              Icons.add_photo_alternate_outlined,
+                              color: muted,
+                              size: 38,
+                            ),
+                          ),
                         ),
                       ),
                     )
                   : picture,
               SizedBox(
-                width: 184,
+                width: actionWidth,
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   spacing: 8,
@@ -392,29 +404,24 @@ class _DockPreviewState extends State<DockPreview> {
             style: caption,
           ),
           if (progress != null) LinearProgressIndicator(value: progress! / 586),
-          Wrap(
-            alignment: WrapAlignment.spaceBetween,
-            spacing: 6,
-            runSpacing: 6,
-            children: [
-              OutlinedButton(
-                onPressed: valid && !locked ? export : null,
-                child: Text(
-                  animated
-                      ? context.tr('Сохранить GIF')
-                      : context.tr('Сохранить PNG'),
-                ),
+          ActionRow([
+            OutlinedButton(
+              onPressed: valid && !locked ? export : null,
+              child: Text(
+                animated
+                    ? context.tr('Сохранить GIF')
+                    : context.tr('Сохранить PNG'),
               ),
-              FilledButton(
-                onPressed: valid && mouse != null && !locked ? send : null,
-                child: Text(
-                  progress == null
-                      ? context.tr('На док • слот №@1', slot)
-                      : '$progress / 586',
-                ),
+            ),
+            FilledButton(
+              onPressed: valid && mouse != null && !locked ? send : null,
+              child: Text(
+                progress == null
+                    ? context.tr('На док • слот №@1', slot)
+                    : '$progress / 586',
               ),
-            ],
-          ),
+            ),
+          ]),
         ],
       ),
     );

@@ -4,7 +4,7 @@ import 'package:flutter/cupertino.dart' show CupertinoIcons;
 import 'style.dart';
 import 'hardware.dart';
 
-const release = '1.6.0';
+const release = '1.6.1';
 
 class FoundMouse {
   final String id, name, pair, transport, family;
@@ -117,12 +117,12 @@ class Rail extends StatelessWidget {
                   color: page == i
                       ? const Color(0xff263c3e)
                       : Colors.transparent,
-                  borderRadius: BorderRadius.circular(8),
+                  borderRadius: controlCorners,
                   child: InkWell(
                     onTap: () => navigate(i),
-                    borderRadius: BorderRadius.circular(8),
+                    borderRadius: controlCorners,
                     child: Container(
-                      height: compact ? 34 : 38,
+                      height: controlHeight,
                       padding: const EdgeInsets.symmetric(horizontal: 10),
                       child: Row(
                         children: [
@@ -192,10 +192,10 @@ class Rail extends StatelessWidget {
                         color: active?.id == d.id
                             ? const Color(0xff292d32)
                             : Colors.transparent,
-                        borderRadius: BorderRadius.circular(8),
+                        borderRadius: controlCorners,
                         child: InkWell(
                           onTap: busy ? null : () => choose(d),
-                          borderRadius: BorderRadius.circular(8),
+                          borderRadius: controlCorners,
                           child: Padding(
                             padding: const EdgeInsets.symmetric(
                               vertical: 10,
@@ -250,7 +250,11 @@ class Rail extends StatelessWidget {
               ],
             ),
           ),
-          PopupMenuButton<String>(
+          DesktopMenu(
+            width: null,
+            position: PopupMenuPosition.over,
+            label: languageNames[context.language]!,
+            leading: const Icon(CupertinoIcons.globe, size: 16, color: muted),
             key: const ValueKey('language'),
             tooltip: context.tr('Язык'),
             onSelected: changeLanguage,
@@ -258,7 +262,7 @@ class Rail extends StatelessWidget {
               for (final entry in languageNames.entries)
                 PopupMenuItem(
                   value: entry.key,
-                  height: 33,
+                  height: controlHeight,
                   child: Row(
                     children: [
                       SizedBox(
@@ -284,28 +288,9 @@ class Rail extends StatelessWidget {
                   ),
                 ),
             ],
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(9, 8, 7, 10),
-              child: Row(
-                children: [
-                  const Icon(CupertinoIcons.globe, size: 16, color: muted),
-                  const SizedBox(width: 9),
-                  Expanded(
-                    child: Text(
-                      languageNames[context.language]!,
-                      style: smallText,
-                    ),
-                  ),
-                  const Icon(
-                    CupertinoIcons.chevron_up_chevron_down,
-                    size: 11,
-                    color: muted,
-                  ),
-                ],
-              ),
-            ),
           ),
 
+          const SizedBox(height: 10),
           const Divider(),
           const SizedBox(height: 10),
           Row(
@@ -564,49 +549,4 @@ class Grid extends CustomPainter {
 
   @override
   bool shouldRepaint(Grid old) => false;
-}
-
-class QuickLink extends StatelessWidget {
-  const QuickLink(this.title, this.subtitle, this.icon, this.open, {super.key});
-  final String title, subtitle;
-  final IconData icon;
-  final VoidCallback open;
-  @override
-  Widget build(BuildContext context) => Material(
-    color: surface,
-    borderRadius: BorderRadius.circular(12),
-    child: InkWell(
-      borderRadius: BorderRadius.circular(12),
-      onTap: open,
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Icon(icon, color: aqua, size: 21),
-                const Spacer(),
-                const Icon(
-                  CupertinoIcons.arrow_up_right,
-                  size: 15,
-                  color: muted,
-                ),
-              ],
-            ),
-            const SizedBox(height: 14),
-            Text(
-              title,
-              style: smallText.copyWith(
-                fontSize: 15,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-            const SizedBox(height: 4),
-            Text(subtitle, style: caption),
-          ],
-        ),
-      ),
-    ),
-  );
 }

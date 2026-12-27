@@ -1,3 +1,4 @@
+import 'package:ajazz_control/style.dart';
 import 'package:ajazz_control/main.dart';
 import 'package:ajazz_control/language.dart';
 import 'package:flutter/material.dart';
@@ -51,6 +52,22 @@ void main() {
       await tap(find.text(name));
     }
 
+    void checkDialogActions() {
+      final buttons = find.descendant(
+        of: find.byType(AlertDialog),
+        matching: find.byWidgetPredicate(
+          (w) => w is TextButton || w is FilledButton,
+        ),
+      );
+      expect(buttons, findsNWidgets(2));
+      final cancel = t.getRect(buttons.first);
+      final confirm = t.getRect(buttons.last);
+      expect(cancel.size, actionSize);
+      expect(confirm.size, actionSize);
+      expect(confirm.top, cancel.top);
+      expect(confirm.left - cancel.right, 8);
+    }
+
     await tap(find.byTooltip('+50 DPI'));
     await switchTo('English');
     expect(find.text('Settings'), findsOneWidget);
@@ -59,11 +76,13 @@ void main() {
       '1250',
     );
     await tap(find.text('Apply DPI'));
+    checkDialogActions();
     expect(find.text('Write to mouse'), findsOneWidget);
     expect(find.textContaining('Both axes of stage 1'), findsOneWidget);
     await tap(find.text('Cancel'));
     await switchTo('简体中文');
     await tap(find.text('应用 DPI'));
+    checkDialogActions();
     expect(find.text('写入鼠标'), findsOneWidget);
     expect(find.textContaining('档位 1 的 X 和 Y 轴'), findsOneWidget);
     await tap(find.text('取消'));
